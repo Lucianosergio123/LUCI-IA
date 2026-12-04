@@ -1,0 +1,340 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.uid == userId;
+    }
+
+    function isProjectOwner(userId) {
+      return isVerifiedOwner(userId)
+        && request.auth.token.email is string
+        && request.auth.token.email.matches('(?i)^lucianosergioantonio@gmail\\.com$');
+    }
+
+    function isProAccount(userId) {
+      return isProjectOwner(userId) || (
+        isVerifiedOwner(userId)
+        && exists(/databases/$(database)/documents/users/$(userId)/private/account)
+        && get(/databases/$(database)/documents/users/$(userId)/private/account).data.plan == 'pro'
+        && get(/databases/$(database)/documents/users/$(userId)/private/account).data.planStatus in ['active', 'trial']
+      );
+    }
+
+    function isValidUserAccount(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'photoURL', 'userName',
+          'tone', 'orbMode', 'autoSpeak', 'handsFree', 'soundEffects',
+          'speechRate', 'speechVoice', 'voiceStyle', 'timezone',
+          'plan', 'planStatus', 'planReceipt', 'planUpdatedAt',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.email is string && data.email.size() <= 320
+        && data.displayName is string && data.displayName.size() <= 120
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 1000))
+        && (!('userName' in data) || (data.userName is string && data.userName.size() <= 80))
+        && (!('tone' in data) || data.tone in ['Direta e Eficiente', 'Criativa & Didática', 'Técnica & Concisa'])
+        && (!('orbMode' in data) || data.orbMode in ['normal', 'compact', 'expanded'])
+        && (!('autoSpeak' in data) || data.autoSpeak is bool)
+        && (!('handsFree' in data) || data.handsFree is bool)
+        && (!('soundEffects' in data) || data.soundEffects is bool)
+        && (!('speechRate' in data) || (data.speechRate is number && data.speechRate >= 0.5 && data.speechRate <= 2.5))
+        && (!('speechVoice' in data) || (data.speechVoice is string && data.speechVoice.size() <= 160))
+        && (!('voiceStyle' in data) || data.voiceStyle in ['human', 'robotic'])
+        && (!('timezone' in data) || (data.timezone is string && data.timezone.size() <= 80))
+        && (!('plan' in data) || data.plan in ['free', 'pro'])
+        && (!('planStatus' in data) || data.planStatus in ['inactive', 'active', 'trial'])
+        && (!('planReceipt' in data) || (data.planReceipt is string && data.planReceipt.size() <= 256))
+        && (!('planUpdatedAt' in data) || data.planUpdatedAt is timestamp)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidConversation(data, userId) {
+      return data.keys().hasAll(['uid', 'title', 'pinned', 'messages', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'title', 'pinned', 'messages', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 200
+        && data.pinned is bool
+        && data.messages is list && data.messages.size() <= 100
+        && (data.messages.size() == 0 || data.messages[0] is map)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMemory(data, userId) {
+      return data.keys().hasAll(['uid', 'key', 'value', 'category', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'key', 'value', 'category', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.key is string && data.key.size() > 0 && data.key.size() <= 120
+        && data.value is string && data.value.size() > 0 && data.value.size() <= 2000
+        && data.category in ['perfil', 'preferencias', 'projetos', 'regras', 'geral']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNote(data, userId) {
+      return data.keys().hasAll(['uid', 'title', 'content', 'category', 'priority', 'completed', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'title', 'content', 'category', 'priority', 'completed', 'dueAt', 'recurrence', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 200
+        && data.content is string && data.content.size() <= 5000
+        && data.category is string && data.category.size() <= 60
+        && data.priority in ['low', 'normal', 'high']
+        && data.completed is bool
+        && (!('dueAt' in data) || (data.dueAt is string && data.dueAt.size() <= 64))
+        && (!('recurrence' in data) || data.recurrence in ['none', 'daily', 'weekly', 'monthly'])
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSmartDevice(data, userId) {
+      return data.keys().hasAll(['uid', 'name', 'room', 'type', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'name', 'room', 'type', 'status',
+          'batteryLevel', 'temperature', 'brightness', 'motionDetected',
+          'requiresPin', 'webhookUrl', 'streamUrl', 'lastActionBy',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 120
+        && data.room is string && data.room.size() > 0 && data.room.size() <= 80
+        && data.type in ['door', 'camera', 'light', 'climate', 'alarm']
+        && data.status in ['locked', 'unlocked', 'online', 'offline', 'recording', 'on', 'off', 'armed', 'disarmed']
+        && (!('batteryLevel' in data) || (data.batteryLevel is number && data.batteryLevel >= 0 && data.batteryLevel <= 100))
+        && (!('temperature' in data) || (data.temperature is number && data.temperature >= -20 && data.temperature <= 60))
+        && (!('brightness' in data) || (data.brightness is number && data.brightness >= 0 && data.brightness <= 100))
+        && (!('motionDetected' in data) || data.motionDetected is bool)
+        && (!('requiresPin' in data) || data.requiresPin is bool)
+        && (!('webhookUrl' in data) || (data.webhookUrl is string && data.webhookUrl.size() <= 1000))
+        && (!('streamUrl' in data) || (data.streamUrl is string && data.streamUrl.size() <= 1000))
+        && (!('lastActionBy' in data) || data.lastActionBy in ['owner', 'luci'])
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidHomeActionLog(data, userId) {
+      return data.keys().hasAll(['uid', 'deviceId', 'deviceName', 'action', 'actor', 'status', 'detail', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'deviceId', 'deviceName', 'action', 'actor', 'status', 'detail', 'createdAt'])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && isValidId(data.deviceId)
+        && data.deviceName is string && data.deviceName.size() > 0 && data.deviceName.size() <= 120
+        && data.action is string && data.action.size() > 0 && data.action.size() <= 80
+        && data.actor in ['owner', 'luci']
+        && data.status in ['success', 'blocked', 'error']
+        && data.detail is string && data.detail.size() <= 500
+        && data.createdAt is timestamp;
+    }
+
+    match /users/{userId}/private/{docId} {
+      allow get: if isValidId(userId) && docId == 'account' && isVerifiedOwner(userId);
+      allow create: if isValidId(userId)
+        && docId == 'account'
+        && isVerifiedOwner(userId)
+        && isValidUserAccount(incoming(), userId)
+        && (!('plan' in incoming()) || incoming().plan == 'free' || isProjectOwner(userId))
+        && (!('planStatus' in incoming()) || incoming().planStatus == 'inactive' || isProjectOwner(userId))
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && docId == 'account'
+        && isVerifiedOwner(userId)
+        && isValidUserAccount(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'email', 'displayName', 'photoURL', 'userName',
+            'tone', 'orbMode', 'autoSpeak', 'handsFree', 'soundEffects',
+            'speechRate', 'speechVoice', 'voiceStyle', 'timezone', 'updatedAt'
+          ])
+          || (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'plan', 'planStatus', 'planReceipt', 'planUpdatedAt', 'updatedAt'
+            ])
+            && incoming().planReceipt is string
+            && incoming().planUpdatedAt == request.time
+            && (
+              (
+                incoming().plan == 'free'
+                && incoming().planStatus == 'inactive'
+                && incoming().planReceipt == ''
+              )
+              || (
+                incoming().plan == 'pro'
+                && incoming().planStatus in ['active', 'trial']
+                && (
+                  isProjectOwner(userId)
+                  || incoming().planReceipt.matches('^(luci_pro|owner_pro)_[0-9a-z]+_[0-9a-f]{24}$')
+                )
+              )
+            )
+          )
+        );
+      allow delete: if isValidId(userId) && docId == 'account' && isVerifiedOwner(userId);
+    }
+
+    match /users/{userId}/conversations/{convId} {
+      allow get: if isValidId(userId) && isValidId(convId) && isVerifiedOwner(userId);
+      allow list: if isValidId(userId) && isVerifiedOwner(userId) && resource.data.uid == request.auth.uid;
+      allow create: if isValidId(userId)
+        && isValidId(convId)
+        && isVerifiedOwner(userId)
+        && isValidConversation(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isValidId(convId)
+        && isVerifiedOwner(userId)
+        && isValidConversation(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'pinned', 'messages', 'updatedAt']);
+      allow delete: if isValidId(userId) && isValidId(convId) && isVerifiedOwner(userId);
+    }
+
+    match /users/{userId}/memories/{memoryId} {
+      allow get: if isValidId(userId) && isValidId(memoryId) && isVerifiedOwner(userId);
+      allow list: if isValidId(userId) && isVerifiedOwner(userId) && resource.data.uid == request.auth.uid;
+      allow create: if isValidId(userId)
+        && isValidId(memoryId)
+        && isVerifiedOwner(userId)
+        && isValidMemory(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isValidId(memoryId)
+        && isVerifiedOwner(userId)
+        && isValidMemory(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['key', 'value', 'category', 'updatedAt']);
+      allow delete: if isValidId(userId) && isValidId(memoryId) && isVerifiedOwner(userId);
+    }
+
+    match /users/{userId}/notes/{noteId} {
+      allow get: if isValidId(userId) && isValidId(noteId) && isVerifiedOwner(userId);
+      allow list: if isValidId(userId) && isVerifiedOwner(userId) && resource.data.uid == request.auth.uid;
+      allow create: if isValidId(userId)
+        && isValidId(noteId)
+        && isVerifiedOwner(userId)
+        && isValidNote(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isValidId(noteId)
+        && isVerifiedOwner(userId)
+        && isValidNote(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'content', 'category', 'priority', 'completed', 'dueAt', 'recurrence', 'updatedAt']);
+      allow delete: if isValidId(userId) && isValidId(noteId) && isVerifiedOwner(userId);
+    }
+
+    match /users/{userId}/devices/{deviceId} {
+      allow get: if isValidId(userId) && isValidId(deviceId) && isProAccount(userId);
+      allow list: if isValidId(userId) && isVerifiedOwner(userId) && resource.data.uid == request.auth.uid;
+      allow create: if isValidId(userId)
+        && isValidId(deviceId)
+        && isProAccount(userId)
+        && isValidSmartDevice(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isValidId(deviceId)
+        && isProAccount(userId)
+        && isValidSmartDevice(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'room', 'type', 'status',
+          'batteryLevel', 'temperature', 'brightness', 'motionDetected',
+          'requiresPin', 'webhookUrl', 'streamUrl', 'lastActionBy', 'updatedAt'
+        ]);
+      allow delete: if isValidId(userId) && isValidId(deviceId) && isProAccount(userId);
+    }
+
+    match /users/{userId}/home_logs/{logId} {
+      allow get: if isValidId(userId) && isValidId(logId) && isProAccount(userId);
+      allow list: if isValidId(userId) && isVerifiedOwner(userId) && resource.data.uid == request.auth.uid;
+      allow create: if isValidId(userId)
+        && isValidId(logId)
+        && isProAccount(userId)
+        && isValidHomeActionLog(incoming(), userId)
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(userId) && isValidId(logId) && isProAccount(userId);
+    }
+
+    match /owners/{userId}/devices/{deviceId} {
+      allow get: if isValidId(userId) && isValidId(deviceId) && isProjectOwner(userId);
+      allow list: if isValidId(userId) && isProjectOwner(userId) && resource.data.uid == request.auth.uid;
+      allow create: if isValidId(userId)
+        && isValidId(deviceId)
+        && isProjectOwner(userId)
+        && isValidSmartDevice(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isValidId(deviceId)
+        && isProjectOwner(userId)
+        && isValidSmartDevice(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'room', 'type', 'status',
+          'batteryLevel', 'temperature', 'brightness', 'motionDetected',
+          'requiresPin', 'webhookUrl', 'streamUrl', 'lastActionBy', 'updatedAt'
+        ]);
+      allow delete: if isValidId(userId) && isValidId(deviceId) && isProjectOwner(userId);
+    }
+
+    match /owners/{userId}/home_logs/{logId} {
+      allow get: if isValidId(userId) && isValidId(logId) && isProjectOwner(userId);
+      allow list: if isValidId(userId) && isProjectOwner(userId) && resource.data.uid == request.auth.uid;
+      allow create: if isValidId(userId)
+        && isValidId(logId)
+        && isProjectOwner(userId)
+        && isValidHomeActionLog(incoming(), userId)
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(userId) && isValidId(logId) && isProjectOwner(userId);
+    }
+  }
+}

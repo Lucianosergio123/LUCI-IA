@@ -1,0 +1,672 @@
+<!doctype html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>Luci IA</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* Conceito: transcrição de terminal com uma esfera 3D fixa no topo que respira, ouve e fala. */
+:root {
+  --bg: #0D0F12;
+  --bg-2: #14171c;
+  --bg-3: #1b1f26;
+  --line: #262b33;
+  --fg: #E8ECEF;
+  --dim: #8A939E;
+  --lime: #B4FF39;
+  --ice: #DDF3FF;
+  --lime-ink: #0D0F12;
+  --danger: #ff7a6b;
+  --display: 'Space Grotesk', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--display);
+  font-size: 15.5px;
+  line-height: 1.6;
+  display: flex;
+  flex-direction: column;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+button, input, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; }
+
+/* Cabeçalho */
+header {
+  display: flex; align-items: center; gap: 10px;
+  padding-top: calc(12px + env(safe-area-inset-top, 0px)); padding-bottom: 10px;
+  max-width: 820px; width: 100%; margin: 0 auto;
+}
+.brand { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.brand b { font-weight: 700; font-size: 18px; letter-spacing: -.01em; }
+.brand small { font: 400 11px var(--mono); color: var(--dim); letter-spacing: .04em; }
+.spacer { flex: 1; }
+.pill {
+  font: 500 12px var(--mono); letter-spacing: .02em; white-space: nowrap;
+  background: var(--bg-2); border: 1px solid var(--line); border-radius: 999px;
+  padding: 6px 12px; cursor: pointer; display: inline-flex; align-items: center; gap: 8px;
+}
+.pill:hover { border-color: var(--dim); }
+.pill i { width: 7px; height: 7px; border-radius: 50%; background: var(--lime); display: inline-block; }
+.pill.server i { background: #5cc8ff; }
+.pill.off i { background: var(--dim); }
+.ghost { background: none; border: 0; color: var(--dim); font: 400 12px var(--mono); cursor: pointer; padding: 6px 4px; }
+.ghost:hover { color: var(--fg); }
+
+/* Esfera 3D */
+#stage { max-width: 820px; width: 100%; margin: 0 auto; position: relative; }
+#orb {
+  display: block; width: 100%; height: clamp(210px, 32vh, 320px);
+  transition: height .6s cubic-bezier(.2,.8,.2,1);
+  touch-action: manipulation;
+}
+body.started #orb { height: 112px; }
+#estado {
+  position: absolute; left: 0; right: 0; bottom: 2px; text-align: center; pointer-events: none;
+  font: 500 11px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--dim);
+  transition: color .3s;
+}
+body[data-estado="listening"] #estado, body[data-estado="speaking"] #estado { color: var(--lime); }
+
+/* Definições */
+#cfg {
+  max-width: 820px; width: 100%; margin: 4px auto 8px;
+  background: var(--bg-2); border: 1px solid var(--line); border-radius: 12px; padding: 16px;
+  display: grid; gap: 10px;
+}
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; width: fit-content; }
+.seg button { background: none; border: 0; padding: 8px 16px; cursor: pointer; font: 500 13px var(--mono); color: var(--dim); }
+.seg button[aria-pressed="true"] { background: var(--lime); color: var(--lime-ink); }
+#cfg label { font: 500 11px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--dim); }
+#cfg input {
+  background: var(--bg); border: 1px solid var(--line); border-radius: 8px;
+  padding: 9px 12px; font: 400 13px var(--mono); width: 100%; min-width: 0;
+}
+.hint { margin: 0; font-size: 13px; color: var(--dim); line-height: 1.5; }
+.hint code { font-family: var(--mono); color: var(--fg); }
+
+/* Registo de mensagens */
+#log { flex: 1; overflow-y: auto; min-height: 0; padding-block: 8px 20px; scroll-behavior: smooth; }
+.col { max-width: 820px; width: 100%; margin: 0 auto; }
+
+#empty { display: grid; gap: 14px; justify-items: center; text-align: center; padding-top: 4px; }
+#empty h1 { margin: 0; font-size: clamp(30px, 7vw, 48px); line-height: 1.05; letter-spacing: -.03em; font-weight: 700; text-wrap: balance; }
+#empty h1 em { font-style: normal; color: var(--lime); }
+#empty p { margin: 0; font: 400 12px var(--mono); color: var(--dim); letter-spacing: .06em; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; justify-content: center; }
+.chip {
+  background: var(--bg-2); border: 1px solid var(--line); border-radius: 10px;
+  padding: 9px 13px; font-size: 14px; cursor: pointer; text-align: left;
+}
+.chip:hover { border-color: var(--lime); }
+.chip span { font-family: var(--mono); font-size: 11px; color: var(--lime); margin-right: 8px; }
+
+.msg { margin-bottom: 24px; }
+.who {
+  display: flex; align-items: center; gap: 10px;
+  font: 500 11px var(--mono); letter-spacing: .12em; text-transform: uppercase; margin-bottom: 8px;
+}
+.who::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.msg.luci .who { color: var(--lime); }
+.msg.user .who { color: var(--dim); }
+.msg .body { max-width: 66ch; }
+.msg.user .body { color: var(--fg); white-space: pre-wrap; overflow-wrap: anywhere; }
+.msg.user .body::before { content: "› "; color: var(--dim); font-family: var(--mono); }
+.body p { margin: 0 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.body p.err { color: var(--danger); }
+
+.trace {
+  display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline;
+  background: var(--bg-2); border: 1px solid var(--line); border-radius: 8px;
+  padding: 8px 12px; margin: 0 0 10px; font: 400 12.5px var(--mono);
+  animation: rise .25s ease-out both; overflow-wrap: anywhere;
+}
+.trace .sk { color: var(--lime); font-weight: 500; }
+.trace .sk::before { content: "⚙ "; color: var(--dim); }
+.trace .arg { color: var(--dim); }
+.trace .out { color: var(--fg); }
+.trace .out::before { content: "→ "; color: var(--dim); }
+.trace.fail .out { color: var(--danger); }
+@keyframes rise { from { opacity: 0; transform: translateY(4px); } }
+
+.think { font: 400 12px var(--mono); color: var(--dim); letter-spacing: .04em; }
+.think::after { content: "..."; display: inline-block; width: 1.5em; animation: dots 1.2s steps(4, end) infinite; overflow: hidden; vertical-align: bottom; }
+@keyframes dots { from { width: 0; } to { width: 1.5em; } }
+
+/* Compositor */
+footer {
+  max-width: 820px; width: 100%; margin: 0 auto;
+  padding-top: 10px; padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--line);
+}
+.composer {
+  display: flex; align-items: flex-end; gap: 8px;
+  background: var(--bg-2); border: 1px solid var(--line); border-radius: 14px; padding: 8px 8px 8px 14px;
+}
+.composer:focus-within { border-color: var(--lime); }
+.prompt { font: 500 16px var(--mono); color: var(--lime); padding-bottom: 7px; }
+textarea {
+  flex: 1; min-width: 0; background: none; border: 0; resize: none; outline: 0;
+  max-height: 140px; padding: 6px 0; line-height: 1.5;
+}
+textarea::placeholder { color: var(--dim); }
+.btn {
+  width: 38px; height: 38px; border-radius: 10px; border: 0; flex: none; cursor: pointer;
+  display: grid; place-items: center;
+}
+#send { background: var(--lime); color: var(--lime-ink); }
+#send:disabled { background: var(--bg-3); color: var(--dim); cursor: default; }
+#mic { background: var(--bg-3); color: var(--fg); border: 1px solid var(--line); }
+#mic:hover { border-color: var(--lime); }
+#mic.on { background: var(--lime); color: var(--lime-ink); border-color: var(--lime); animation: ring 1.4s ease-out infinite; }
+@keyframes ring { from { box-shadow: 0 0 0 0 rgba(180,255,57,.55); } to { box-shadow: 0 0 0 14px rgba(180,255,57,0); } }
+.foot { margin: 8px 2px 0; font: 400 11px var(--mono); color: var(--dim); text-align: center; min-height: 1.4em; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; scroll-behavior: auto !important; transition: none !important; }
+}
+</style>
+</head>
+<body data-estado="idle">
+
+<header>
+  <div class="brand">
+    <b>Luci</b>
+    <small>PROTÓTIPO 0.2</small>
+  </div>
+  <span class="spacer"></span>
+  <button class="ghost" id="clear" type="button">limpar</button>
+  <button class="pill off" id="voiceBtn" type="button" aria-pressed="false" title="Ler as respostas em voz alta"><i></i><span id="voiceTxt">voz off</span></button>
+  <button class="pill" id="modeBtn" type="button" aria-expanded="false" aria-controls="cfg"><i></i><span id="modeTxt">simulado</span></button>
+</header>
+
+<div id="stage">
+  <canvas id="orb" aria-label="Esfera da Luci, reage à voz"></canvas>
+  <div id="estado">pronta</div>
+</div>
+
+<section id="cfg" hidden>
+  <label>Modo</label>
+  <div class="seg" role="group" aria-label="Modo">
+    <button type="button" data-mode="sim" aria-pressed="true">Simulado</button>
+    <button type="button" data-mode="server" aria-pressed="false">Servidor</button>
+  </div>
+  <label for="url">Endereço do servidor</label>
+  <input id="url" type="text" value="http://localhost:3000" spellcheck="false" autocapitalize="off" autocomplete="off">
+  <p class="hint"><b>Simulado:</b> funciona já, sem internet nem chave.<br><b>Servidor:</b> fala com o teu <code>server.js</code> (modelo real). Corre <code>npm start</code> e abre este ficheiro no mesmo computador.<br><b>Voz:</b> toca no microfone e fala. Funciona melhor no Chrome.</p>
+</section>
+
+<main id="log" aria-live="polite">
+  <div class="col">
+    <div id="empty">
+      <h1>Olá. Sou a <em>Luci</em>.</h1>
+      <p>FALA OU ESCREVE · 4 SKILLS CARREGADAS</p>
+      <div class="chips" id="chips">
+        <button class="chip" type="button"><span>calcular</span>Quanto é 1500 * 12 / 4?</button>
+        <button class="chip" type="button"><span>hora_atual</span>Que horas são?</button>
+        <button class="chip" type="button"><span>guardar_nota</span>Guarda uma nota: ligar ao cliente amanhã</button>
+        <button class="chip" type="button"><span>listar_notas</span>Mostra as minhas notas</button>
+      </div>
+    </div>
+    <div id="msgs"></div>
+  </div>
+</main>
+
+<footer>
+  <form id="form" class="composer" autocomplete="off">
+    <span class="prompt" aria-hidden="true">›</span>
+    <textarea id="input" rows="1" placeholder="Escreve ou toca no microfone" aria-label="Mensagem"></textarea>
+    <button id="mic" class="btn" type="button" aria-label="Falar com a Luci" aria-pressed="false">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+    </button>
+    <button id="send" class="btn" type="submit" aria-label="Enviar">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+    </button>
+  </form>
+  <p class="foot" id="foot">Luciano Tecnologia</p>
+</footer>
+
+<script>
+// BEGIN BRAIN
+// Skills: mesma lógica do skills.js do servidor, mas a correr no navegador.
+const notas = [];
+const skills = {
+  hora_atual: (a) => new Date().toLocaleString('pt-PT', { timeZone: a.fuso || 'Africa/Maputo', dateStyle: 'full', timeStyle: 'short' }),
+  calcular: (a) => {
+    const e = a.expressao;
+    if (!/^[\d\s+\-*/().,%]+$/.test(e)) throw new Error('Expressão inválida');
+    const r = Function('"use strict"; return (' + e.replace(/,/g, '.') + ')')();
+    if (typeof r !== 'number' || !isFinite(r)) throw new Error('Resultado inválido');
+    return String(r);
+  },
+  guardar_nota: (a) => { notas.push(a.texto); return 'Nota guardada (' + notas.length + ' no total).'; },
+  listar_notas: () => notas.length ? notas.map((n, i) => (i + 1) + '. ' + n).join('\n') : 'Ainda não há notas.'
+};
+
+function fmt(n) { return Number(n).toLocaleString('pt-PT', { maximumFractionDigits: 6 }); }
+
+function extrairConta(t) {
+  if (/\d+[-\/]\d+[-\/]\d+/.test(t)) return null; // parece uma data
+  const s = t
+    .replace(/\bvezes\b/g, '*').replace(/\bmais\b/g, '+').replace(/\bmenos\b/g, '-')
+    .replace(/\bdividido (?:por|pelo)\b/g, '/').replace(/÷/g, '/')
+    .replace(/(\d)\s*[x×]\s*(\d)/g, '$1*$2');
+  const m = s.match(/[\d(][\d\s.,+\-*\/()]*[\d)]/g) || [];
+  const c = m.map((x) => x.trim()).filter((x) => /[+\-*\/]/.test(x)).sort((a, b) => b.length - a.length)[0];
+  return c || null;
+}
+
+// Simula o "cérebro": decide que skills usar. As respostas são curtas e diretas.
+function pensar(texto) {
+  const t = texto.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  const steps = [];
+  const parts = [];
+  const run = (skill, input) => {
+    let out, err = false;
+    try { out = skills[skill](input); } catch (e) { out = e.message; err = true; }
+    steps.push({ skill, input, out, err });
+    return { out, err };
+  };
+
+  const nota = texto.match(/\b(?:guarda|guardar|anota|anotar|apontar)\s+(?:uma\s+)?(?:nota|lembrete)?\s*[:\-]?\s*(.+)$/i);
+  if (nota && nota[1].trim()) {
+    run('guardar_nota', { texto: nota[1].trim() });
+    return { steps, reply: 'Nota guardada.' };
+  }
+  if (/(minhas notas|listar? (as )?notas|mostra(r)? (as )?notas|ver (as )?notas|que notas)/.test(t)) {
+    const r = run('listar_notas', {});
+    return { steps, reply: notas.length ? r.out : 'Ainda não tens notas.' };
+  }
+
+  const expr = extrairConta(t);
+  if (expr) {
+    const r = run('calcular', { expressao: expr });
+    parts.push(r.err ? 'Não consegui calcular isso.' : expr + ' = ' + fmt(r.out));
+  }
+  if (/(que horas|horas sao|hora atual|que dia|data de hoje|dia de hoje|que data)/.test(t)) {
+    const r = run('hora_atual', { fuso: 'Africa/Maputo' });
+    parts.push(r.out.charAt(0).toUpperCase() + r.out.slice(1) + '.');
+  }
+
+  if (!steps.length) {
+    if (/^(ola|oi|ei|bom dia|boa tarde|boa noite|e ai)\b/.test(t)) return { steps, reply: 'Olá! Em que posso ajudar?' };
+    if (/(quem es|o que (fazes|sabes|podes)|ajuda|skills|funcoes)/.test(t)) return { steps, reply: 'Faço contas, digo as horas e guardo notas.' };
+    return { steps, reply: 'Em modo simulado só sei contas, horas e notas. Liga o servidor para respostas reais.' };
+  }
+  return { steps, reply: parts.join('\n') };
+}
+// END BRAIN
+
+// ---------- Interface ----------
+const $ = (s) => document.querySelector(s);
+const log = $('#log'), msgs = $('#msgs'), empty = $('#empty'), form = $('#form'),
+      input = $('#input'), send = $('#send'), cfg = $('#cfg'), modeBtn = $('#modeBtn'),
+      modeTxt = $('#modeTxt'), urlInput = $('#url'), micBtn = $('#mic'), voiceBtn = $('#voiceBtn'),
+      voiceTxt = $('#voiceTxt'), foot = $('#foot'), estadoEl = $('#estado');
+const sessionId = 's' + Math.random().toString(36).slice(2, 8);
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const sleep = (ms) => new Promise((r) => setTimeout(r, reduced ? 0 : ms));
+let busy = false, mode = 'sim', falarSempre = false;
+
+try {
+  const s = JSON.parse(localStorage.getItem('luci-cfg') || '{}');
+  if (s.mode === 'server' || s.mode === 'sim') mode = s.mode;
+  if (s.url) urlInput.value = s.url;
+  falarSempre = !!s.voz;
+} catch (e) {}
+
+function guardarCfg() {
+  try { localStorage.setItem('luci-cfg', JSON.stringify({ mode, url: urlInput.value, voz: falarSempre })); } catch (e) {}
+}
+function pintarModo() {
+  modeTxt.textContent = mode === 'sim' ? 'simulado' : 'servidor';
+  modeBtn.classList.toggle('server', mode === 'server');
+  document.querySelectorAll('.seg button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
+  voiceTxt.textContent = falarSempre ? 'voz on' : 'voz off';
+  voiceBtn.classList.toggle('off', !falarSempre);
+  voiceBtn.setAttribute('aria-pressed', String(falarSempre));
+}
+pintarModo();
+
+modeBtn.addEventListener('click', () => {
+  cfg.hidden = !cfg.hidden;
+  modeBtn.setAttribute('aria-expanded', String(!cfg.hidden));
+});
+document.querySelectorAll('.seg button').forEach((b) => b.addEventListener('click', () => { mode = b.dataset.mode; pintarModo(); guardarCfg(); }));
+urlInput.addEventListener('change', guardarCfg);
+voiceBtn.addEventListener('click', () => {
+  falarSempre = !falarSempre; pintarModo(); guardarCfg();
+  if (!falarSempre && 'speechSynthesis' in window) speechSynthesis.cancel();
+});
+
+let avisoTimer;
+function aviso(msg) {
+  foot.textContent = msg;
+  clearTimeout(avisoTimer);
+  avisoTimer = setTimeout(() => { foot.textContent = 'Luciano Tecnologia'; }, 6000);
+}
+
+// ---------- Estado da Luci (controla a esfera) ----------
+const ROTULOS = { idle: 'pronta', listening: 'a ouvir', thinking: 'a pensar', speaking: 'a falar' };
+let estado = 'idle';
+function setEstado(e) {
+  estado = e;
+  document.body.dataset.estado = e;
+  estadoEl.textContent = ROTULOS[e];
+}
+
+// ---------- Esfera 3D (canvas 2D, sem bibliotecas) ----------
+const cv = $('#orb'), ctx = cv.getContext('2d');
+let W = 0, H = 0, dpr = 1;
+function dimensionar() {
+  const r = cv.getBoundingClientRect();
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  W = r.width; H = r.height;
+  cv.width = Math.max(1, Math.round(W * dpr));
+  cv.height = Math.max(1, Math.round(H * dpr));
+}
+new ResizeObserver(dimensionar).observe(cv);
+dimensionar();
+
+const N = window.innerWidth < 600 ? 750 : 1150;
+const pts = [];
+const golden = Math.PI * (3 - Math.sqrt(5));
+for (let i = 0; i < N; i++) {
+  const y = 1 - (i / (N - 1)) * 2, r = Math.sqrt(1 - y * y), th = golden * i;
+  pts.push({ x: Math.cos(th) * r, y, z: Math.sin(th) * r });
+}
+const PX = new Float32Array(N), PY = new Float32Array(N), PS = new Float32Array(N),
+      PA = new Float32Array(N), PM = new Float32Array(N), PD = new Float32Array(N);
+
+let t = 0, last = 0, rotY = 0, level = 0, bump = 0;
+const rotX = -0.32;
+let tiltX = 0, tiltY = 0, tiltXs = 0, tiltYs = 0;
+window.addEventListener('pointermove', (e) => {
+  tiltY = (e.clientX / innerWidth - 0.5) * 0.9;
+  tiltX = (e.clientY / innerHeight - 0.5) * 0.5;
+});
+
+// Nível do microfone (0..1) para a esfera reagir à voz
+let audioCtx = null, analyser = null, micData = null, micStream = null;
+function nivelMic() {
+  if (!analyser) return 0;
+  analyser.getByteFrequencyData(micData);
+  let soma = 0;
+  for (let i = 0; i < micData.length; i++) soma += micData[i];
+  return Math.min(1, (soma / micData.length / 255) * 3.2);
+}
+
+function desenhar() {
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  const cx = W / 2, cy = H / 2, R = Math.min(W * 0.42, H * 0.38);
+
+  // brilho de fundo
+  const g = ctx.createRadialGradient(cx, cy, R * 0.15, cx, cy, R * (1.9 + level * 0.8));
+  g.addColorStop(0, 'rgba(180,255,57,' + (0.14 + level * 0.28).toFixed(3) + ')');
+  g.addColorStop(1, 'rgba(180,255,57,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+
+  const ay = rotY + tiltYs, ax = rotX + tiltXs;
+  const cY = Math.cos(ay), sY = Math.sin(ay), cX = Math.cos(ax), sX = Math.sin(ax);
+
+  // anel orbital (metade de trás, antes da esfera)
+  const ringR = R * 1.55, ringRot = -0.28 + tiltYs * 0.3, ringTilt = 0.26 + tiltXs * 0.2;
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = 'rgba(180,255,57,' + (0.1 + level * 0.2).toFixed(3) + ')';
+  ctx.beginPath(); ctx.ellipse(cx, cy, ringR, ringR * ringTilt, ringRot, Math.PI, Math.PI * 2); ctx.stroke();
+
+  const f1 = 0.55 * level, tt = t;
+  for (let i = 0; i < N; i++) {
+    const p = pts[i];
+    const d = 1 + f1 * (Math.sin(p.x * 3.2 + tt * 2.7) * Math.cos(p.y * 2.6 - tt * 2.1) + 0.35 * Math.sin(p.z * 5 + tt * 3.3)) + 0.025 * Math.sin(tt * 1.4 + p.y * 4);
+    const x = p.x * d, y = p.y * d, z = p.z * d;
+    const x1 = x * cY + z * sY, z1 = -x * sY + z * cY;
+    const y2 = y * cX - z1 * sX, z2 = y * sX + z1 * cX;
+    const persp = 1 / (1 - z2 * 0.28);
+    const depth = Math.min(1, Math.max(0, (z2 / d + 1) / 2));
+    const lit = Math.max(0, (-0.45 * x1 - 0.55 * y2 + 0.7 * z2) / d);
+    PX[i] = cx + x1 * R * persp;
+    PY[i] = cy + y2 * R * persp;
+    PD[i] = depth;
+    PS[i] = (0.55 + 1.6 * depth) * Math.max(0.75, R / 105) * persp;
+    PA[i] = 0.14 + 0.86 * Math.pow(depth, 1.6);
+    PM[i] = Math.min(1, lit * lit * 1.3 + level * 0.25);
+  }
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 0; i < N; i++) {
+      if ((PD[i] >= 0.5) !== (pass === 1)) continue;
+      const m = PM[i];
+      ctx.fillStyle = 'rgba(' + Math.round(180 + 41 * m) + ',' + Math.round(255 - 12 * m) + ',' + Math.round(57 + 198 * m) + ',' + PA[i].toFixed(2) + ')';
+      ctx.beginPath(); ctx.arc(PX[i], PY[i], PS[i], 0, 6.2832); ctx.fill();
+    }
+    if (pass === 0) {
+      // anel orbital (metade da frente, depois do fundo da esfera)
+      ctx.strokeStyle = 'rgba(221,243,255,' + (0.16 + level * 0.3).toFixed(3) + ')';
+      ctx.beginPath(); ctx.ellipse(cx, cy, ringR, ringR * ringTilt, ringRot, 0, Math.PI); ctx.stroke();
+    }
+  }
+  // pérola a percorrer o anel
+  const a = t * 0.9;
+  const bx = Math.cos(a) * ringR, by = Math.sin(a) * ringR * ringTilt;
+  const rx = cx + bx * Math.cos(ringRot) - by * Math.sin(ringRot), ry = cy + bx * Math.sin(ringRot) + by * Math.cos(ringRot);
+  ctx.fillStyle = 'rgba(180,255,57,' + (0.7 + level * 0.3).toFixed(2) + ')';
+  ctx.beginPath(); ctx.arc(rx, ry, 2.4 + level * 2, 0, 6.2832); ctx.fill();
+}
+
+function quadro(ts) {
+  const dt = Math.min(0.05, (ts - last) / 1000 || 0.016);
+  last = ts; t += dt;
+  const calmo = reduced ? 0.3 : 1;
+  let alvo = (0.06 + 0.03 * Math.sin(t * 1.6)) * calmo, vel = 0.25 * calmo;
+  if (estado === 'listening') { alvo = Math.max(0.05, nivelMic()); vel = 0.5; }
+  else if (estado === 'thinking') { alvo = 0.2 + 0.08 * Math.sin(t * 6) * calmo; vel = 1.5 * calmo; }
+  else if (estado === 'speaking') {
+    bump *= Math.pow(0.03, dt);
+    alvo = 0.16 + 0.55 * bump + 0.1 * Math.abs(Math.sin(t * 9)) * calmo; vel = 0.6;
+  }
+  level += (alvo - level) * Math.min(1, dt * 9);
+  rotY += dt * (vel + level * 0.8);
+  tiltXs += (tiltX - tiltXs) * Math.min(1, dt * 3);
+  tiltYs += (tiltY - tiltYs) * Math.min(1, dt * 3);
+  if (W > 0 && H > 0) desenhar();
+  requestAnimationFrame(quadro);
+}
+requestAnimationFrame(quadro);
+
+// ---------- Voz: ouvir (microfone + reconhecimento) ----------
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null, ouvindo = false, enviadoPorVoz = false;
+
+async function iniciarOuvir() {
+  if (busy) return;
+  if ('speechSynthesis' in window) speechSynthesis.cancel();
+  try {
+    micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch (e) {
+    aviso('Microfone bloqueado. Permite o acesso no navegador.');
+    return;
+  }
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  const src = audioCtx.createMediaStreamSource(micStream);
+  analyser = audioCtx.createAnalyser();
+  analyser.fftSize = 256;
+  micData = new Uint8Array(analyser.frequencyBinCount);
+  src.connect(analyser);
+  ouvindo = true; enviadoPorVoz = false;
+  micBtn.classList.add('on'); micBtn.setAttribute('aria-pressed', 'true');
+  setEstado('listening');
+
+  if (!SR) { aviso('Este navegador não transcreve voz. Usa o Chrome. A esfera reage ao som na mesma.'); return; }
+  rec = new SR();
+  rec.lang = 'pt-PT'; rec.interimResults = true; rec.continuous = false;
+  rec.onresult = (ev) => {
+    let txt = '';
+    for (const r of ev.results) txt += r[0].transcript;
+    input.value = txt; autoGrow();
+    if (ev.results[ev.results.length - 1].isFinal) { enviadoPorVoz = true; pararOuvir(); enviarCampo(true); }
+  };
+  rec.onerror = (ev) => {
+    if (ev.error === 'no-speech') aviso('Não ouvi nada. Tenta outra vez.');
+    else if (ev.error === 'not-allowed') aviso('Microfone bloqueado. Permite o acesso no navegador.');
+    else if (ev.error !== 'aborted') aviso('Erro de voz: ' + ev.error);
+    pararOuvir();
+  };
+  rec.onend = () => {
+    if (ouvindo) { pararOuvir(); if (!enviadoPorVoz && input.value.trim()) enviarCampo(true); }
+  };
+  try { rec.start(); } catch (e) {}
+}
+
+function pararOuvir() {
+  const estavaOuvir = ouvindo;
+  ouvindo = false;
+  micBtn.classList.remove('on'); micBtn.setAttribute('aria-pressed', 'false');
+  if (rec) { try { rec.onend = null; rec.stop(); } catch (e) {} rec = null; }
+  if (micStream) { micStream.getTracks().forEach((tr) => tr.stop()); micStream = null; }
+  if (audioCtx) { audioCtx.close().catch(() => {}); audioCtx = null; analyser = null; }
+  if (estavaOuvir && estado === 'listening') setEstado('idle');
+}
+micBtn.addEventListener('click', () => { ouvindo ? pararOuvir() : iniciarOuvir(); });
+
+// ---------- Voz: falar (síntese) ----------
+function escolherVoz() {
+  const vs = speechSynthesis.getVoices();
+  return vs.find((v) => /^pt-PT/i.test(v.lang)) || vs.find((v) => /^pt/i.test(v.lang)) || null;
+}
+if ('speechSynthesis' in window) speechSynthesis.onvoiceschanged = () => {};
+function falar(texto) {
+  if (!('speechSynthesis' in window)) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(texto);
+  u.lang = 'pt-PT'; u.rate = 1.05;
+  const v = escolherVoz(); if (v) u.voice = v;
+  u.onstart = () => setEstado('speaking');
+  u.onboundary = () => { bump = 1; };
+  u.onend = u.onerror = () => { if (estado === 'speaking') setEstado('idle'); };
+  speechSynthesis.speak(u);
+}
+
+// ---------- Mensagens ----------
+function descer() { log.scrollTop = log.scrollHeight; }
+
+function addMsg(role) {
+  const el = document.createElement('article');
+  el.className = 'msg ' + role;
+  el.innerHTML = '<div class="who"><span>' + (role === 'luci' ? 'luci' : 'tu') + '</span></div><div class="body"></div>';
+  msgs.appendChild(el);
+  descer();
+  return el.querySelector('.body');
+}
+
+function addTrace(body, s) {
+  const d = document.createElement('div');
+  d.className = 'trace' + (s.err ? ' fail' : '');
+  const mk = (cls, txt) => { const x = document.createElement('span'); x.className = cls; x.textContent = txt; d.appendChild(x); };
+  mk('sk', s.skill);
+  const arg = Object.values(s.input || {}).join(', ');
+  if (arg) mk('arg', '(' + arg + ')');
+  mk('out', s.out.replace(/\n/g, ' · '));
+  body.appendChild(d);
+  descer();
+}
+
+async function digitar(el, texto) {
+  if (reduced) { el.textContent = texto; descer(); return; }
+  let acc = '';
+  for (const w of texto.split(/(\s+)/)) { acc += w; el.textContent = acc; descer(); await sleep(18); }
+}
+
+async function pedirServidor(texto) {
+  const ctl = new AbortController();
+  const to = setTimeout(() => ctl.abort(), 60000);
+  try {
+    const r = await fetch(urlInput.value.trim().replace(/\/+$/, '') + '/chat', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ sessionId, message: texto }), signal: ctl.signal
+    });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || ('Erro ' + r.status));
+    return j.reply;
+  } finally { clearTimeout(to); }
+}
+
+async function enviar(texto, viaVoz) {
+  texto = (texto || '').trim();
+  if (busy || !texto) return;
+  busy = true; send.disabled = true; empty.hidden = true;
+  document.body.classList.add('started');
+  if ('speechSynthesis' in window) speechSynthesis.cancel();
+  setEstado('thinking');
+  addMsg('user').textContent = texto;
+  const body = addMsg('luci');
+  const think = document.createElement('div');
+  think.className = 'think';
+  think.textContent = mode === 'sim' ? 'a pensar' : 'a falar com o servidor';
+  body.appendChild(think);
+  let falou = false;
+  try {
+    let reply, steps = [];
+    if (mode === 'sim') {
+      await sleep(500);
+      ({ steps, reply } = pensar(texto));
+    } else {
+      reply = await pedirServidor(texto);
+    }
+    think.remove();
+    for (const s of steps) { addTrace(body, s); await sleep(350); }
+    if (viaVoz || falarSempre) { falar(reply); falou = true; }
+    const p = document.createElement('p'); body.appendChild(p);
+    await digitar(p, reply);
+  } catch (e) {
+    think.remove();
+    const p = document.createElement('p'); p.className = 'err';
+    if (e.name === 'AbortError') p.textContent = 'O servidor demorou demasiado a responder.';
+    else if (mode === 'server' && e instanceof TypeError) p.textContent = 'Não consegui ligar a ' + urlInput.value + '. Confirma que o servidor está a correr (npm start) e que abriste este ficheiro no mesmo computador.';
+    else p.textContent = 'Erro: ' + e.message;
+    body.appendChild(p);
+  }
+  if (!falou && estado !== 'listening') setEstado('idle');
+  busy = false; send.disabled = false; descer();
+  if (!viaVoz) input.focus();
+}
+
+function enviarCampo(viaVoz) {
+  const t = input.value;
+  input.value = ''; autoGrow();
+  enviar(t, viaVoz);
+}
+
+form.addEventListener('submit', (e) => { e.preventDefault(); enviarCampo(false); });
+input.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); }
+});
+function autoGrow() { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 140) + 'px'; }
+input.addEventListener('input', autoGrow);
+
+document.querySelectorAll('#chips .chip').forEach((c) => c.addEventListener('click', () => {
+  enviar(c.textContent.replace(c.querySelector('span').textContent, '').trim(), false);
+}));
+
+$('#clear').addEventListener('click', () => {
+  if (busy) return;
+  if ('speechSynthesis' in window) speechSynthesis.cancel();
+  pararOuvir(); setEstado('idle');
+  msgs.innerHTML = ''; notas.length = 0; empty.hidden = false; log.scrollTop = 0;
+  document.body.classList.remove('started');
+});
+</script>
+</body>
+</html>

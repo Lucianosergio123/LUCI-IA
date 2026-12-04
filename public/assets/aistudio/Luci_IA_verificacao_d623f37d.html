@@ -1,0 +1,843 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Luci IA</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: entrada OTP em vidro que se transforma no chat; gaveta de conversas à esquerda; skills como fichas por cima da caixa de escrita. */
+:root {
+  --vazio: #07090C;
+  --grafite: #0D0F12;
+  --painel: rgba(18, 22, 28, .96);
+  --linha: rgba(255, 255, 255, .10);
+  --texto: #E9EEF3;
+  --suave: #8A94A1;
+  --lima: #B4FF39;
+  --gelo: #7DD3FC;
+  --erro: #FF6B5E;
+  --fonte: 'Space Grotesk', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --mono: 'JetBrains Mono', ui-monospace, 'Cascadia Code', monospace;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body {
+  margin: 0; background: var(--vazio); color: var(--texto); font-family: var(--fonte);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  overflow: hidden;
+}
+button { font: inherit; color: inherit; background: none; border: none; cursor: pointer; padding: 0; }
+:focus-visible { outline: 2px solid var(--lima); outline-offset: 3px; }
+
+.app { position: relative; height: 100%; max-width: 760px; margin: 0 auto; }
+.fundo { position: fixed; inset: 0; z-index: 0; pointer-events: none;
+  background:
+    radial-gradient(ellipse 60% 45% at 50% 16%, rgba(180,255,57,.13), transparent 70%),
+    linear-gradient(rgba(255,255,255,.04) 1px, transparent 1px) 0 0 / 40px 40px,
+    linear-gradient(90deg, rgba(255,255,255,.04) 1px, transparent 1px) 0 0 / 40px 40px,
+    var(--vazio); }
+.ecra { position: absolute; inset: 0; z-index: 1; transition: opacity .6s, transform .7s cubic-bezier(.3,.7,.2,1); }
+
+/* ---------- orbe ---------- */
+.orbe {
+  --t: 108px; position: relative; width: var(--t); height: var(--t); border-radius: 50%; flex: none;
+  background: radial-gradient(circle at 34% 28%, #F6FFD6 0 5%, #C9FF6A 22%, #7FCF1C 48%, #1F3A08 78%, #0A1204 100%);
+  box-shadow: 0 0 60px rgba(180,255,57,.35), inset 0 -8px 20px rgba(0,0,0,.5);
+  animation: respirar 5s ease-in-out infinite;
+}
+.orbe::before, .orbe::after { content: ""; position: absolute; border-radius: 50%; pointer-events: none; }
+.orbe::before { inset: -26%;
+  background: conic-gradient(from 0deg, transparent 0 48%, rgba(180,255,57,.95) 74%, transparent 92%);
+  -webkit-mask: radial-gradient(circle closest-side, transparent 71%, #000 72%, #000 75%, transparent 76%);
+  mask: radial-gradient(circle closest-side, transparent 71%, #000 72%, #000 75%, transparent 76%);
+  animation: anel1 9s linear infinite; }
+.orbe::after { inset: -40%;
+  background: conic-gradient(from 180deg, transparent 0 52%, rgba(125,211,252,.9) 78%, transparent 94%);
+  -webkit-mask: radial-gradient(circle closest-side, transparent 77%, #000 78%, #000 80.5%, transparent 81.5%);
+  mask: radial-gradient(circle closest-side, transparent 77%, #000 78%, #000 80.5%, transparent 81.5%);
+  animation: anel2 14s linear infinite; }
+.orbe.pensando { animation: pulsar 1.3s ease-in-out infinite; }
+.orbe.pensando::before { animation-duration: 2s; }
+.orbe.pensando::after { animation-duration: 3.4s; }
+.orbe.mini { --t: 22px; animation: none; box-shadow: 0 0 14px rgba(180,255,57,.4); }
+.orbe.mini::after { display: none; }
+.orbe.mini::before { inset: -22%;
+  -webkit-mask: radial-gradient(circle closest-side, transparent 84%, #000 86%, #000 96%, transparent 98%);
+  mask: radial-gradient(circle closest-side, transparent 84%, #000 86%, #000 96%, transparent 98%);
+  animation: girar 5s linear infinite; }
+.orbe.mini.pensando::before { animation-duration: 1.1s; }
+@keyframes anel1 { from { transform: rotateX(72deg) rotateZ(0); } to { transform: rotateX(72deg) rotateZ(360deg); } }
+@keyframes anel2 { from { transform: rotateY(70deg) rotateZ(0); } to { transform: rotateY(70deg) rotateZ(-360deg); } }
+@keyframes girar { to { transform: rotate(360deg); } }
+@keyframes respirar { 0%,100% { transform: scale(1); } 50% { transform: scale(1.05); } }
+@keyframes pulsar { 0%,100% { transform: scale(.94); } 50% { transform: scale(1.1); } }
+
+/* ---------- entrada OTP ---------- */
+.entrada { display: grid; place-items: center; padding-block: 16px; }
+.entrada.fora { opacity: 0; transform: scale(1.05); pointer-events: none; }
+.cartao {
+  width: 100%; max-width: 380px; padding: 30px 24px 24px; border-radius: 26px;
+  background: linear-gradient(160deg, rgba(26,32,40,.82), rgba(10,13,17,.86));
+  border: 1px solid var(--linha);
+  box-shadow: 0 40px 90px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.08);
+  -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px);
+  display: grid; justify-items: center; text-align: center; position: relative; overflow: hidden;
+}
+.cartao::before { content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(115deg, rgba(255,255,255,.08), transparent 30%, transparent 70%, rgba(180,255,57,.05)); }
+.marca { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 15px; letter-spacing: -.02em; }
+.titulos { position: relative; height: 70px; width: 100%; margin-top: 18px; }
+.titulos > div { position: absolute; inset: 0; transition: opacity .45s, transform .5s, filter .45s; }
+h1 { margin: 0; font-size: 24px; font-weight: 500; letter-spacing: -.035em; line-height: 1.15; }
+h1 em { font-style: normal; color: var(--lima); }
+.sub { margin: 7px 0 0; font-size: 12.5px; color: var(--suave); line-height: 1.45; }
+.sub b { font-family: var(--mono); font-weight: 500; color: var(--texto); font-size: 11.5px; }
+.t-ok { opacity: 0; transform: translateY(8px); filter: blur(4px); }
+.sucesso .t-in { opacity: 0; transform: translateY(-8px); filter: blur(4px); }
+.sucesso .t-ok { opacity: 1; transform: none; filter: none; transition-delay: .15s; }
+
+.palco { position: relative; width: 100%; height: 196px; margin-top: 8px; perspective: 700px; }
+.gira { position: absolute; inset: 0; }
+.cel {
+  --x: 0px; --y: 0px; --s: 1;
+  position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; border-radius: 14px;
+  transform: translate(calc(-50% + var(--x)), calc(-50% + var(--y))) scale(var(--s));
+  display: grid; place-items: center; font: 500 24px/1 var(--mono); color: var(--texto);
+  border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.035);
+  transition: transform .75s cubic-bezier(.65,0,.25,1), opacity .5s, border-color .3s, box-shadow .3s, background .3s;
+}
+.cel:nth-child(1) { --x: -102px; } .cel:nth-child(2) { --x: -34px; }
+.cel:nth-child(3) { --x: 34px; } .cel:nth-child(4) { --x: 102px; }
+.cel.cheia { border-color: rgba(180,255,57,.5); background: rgba(180,255,57,.06); }
+.cel.activa { border-color: var(--lima); box-shadow: 0 0 0 3px rgba(180,255,57,.12), 0 0 18px rgba(180,255,57,.25); }
+.cel.activa:not(.cheia)::after { content: ""; width: 2px; height: 24px; border-radius: 2px; background: var(--lima); animation: pisca 1s steps(1) infinite; }
+.cel.pop { animation: pop .28s cubic-bezier(.3,1.6,.5,1); }
+@keyframes pop { from { transform: translate(calc(-50% + var(--x)), calc(-50% + var(--y))) scale(.8); } }
+@keyframes pisca { 50% { opacity: 0; } }
+.losango .cel:nth-child(1) { --x: 0px; --y: -62px; } .losango .cel:nth-child(2) { --x: -62px; --y: 0px; }
+.losango .cel:nth-child(3) { --x: 62px; --y: 0px; } .losango .cel:nth-child(4) { --x: 0px; --y: 62px; }
+.losango .cel { border-color: rgba(180,255,57,.55); background: rgba(10,13,17,.8);
+  box-shadow: 2px 0 12px rgba(180,255,57,.4), -2px 0 10px rgba(125,211,252,.3); }
+.orbita .gira { animation: girar 1.5s linear infinite; }
+.colapso .cel { --x: 0px !important; --y: 0px !important; --s: .5; opacity: 0; transition-duration: .6s; }
+.colapso .gira { animation-duration: .6s; }
+.sucesso .cel { opacity: 0; }
+.nasce { position: absolute; left: 50%; top: 50%; width: 0; height: 0; transform: scale(0); opacity: 0;
+  transition: transform .8s cubic-bezier(.3,1.5,.5,1), opacity .4s; }
+.nasce .orbe { --t: 84px; position: absolute; left: -42px; top: -42px; }
+.sucesso .nasce { transform: scale(1); opacity: 1; transition-delay: .1s; }
+.tremer .gira { animation: tremer .45s; }
+.tremer .cel { border-color: var(--erro); box-shadow: 0 0 14px rgba(255,107,94,.35); }
+@keyframes tremer { 20% { transform: translateX(-9px); } 40% { transform: translateX(8px); } 60% { transform: translateX(-5px); } 80% { transform: translateX(3px); } }
+.reenvio { margin: 4px 0 20px; font-size: 12px; color: var(--suave); }
+.reenvio b { color: var(--lima); font-weight: 500; font-family: var(--mono); font-size: 11.5px; }
+.reenvio button { color: var(--lima); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.erro { min-height: 16px; margin: -12px 0 8px; font-size: 12px; color: var(--erro); }
+.cta {
+  width: 82%; height: 46px; border-radius: 999px; background: var(--lima); color: var(--grafite);
+  display: flex; align-items: center; justify-content: center; font-weight: 600; font-size: 14px;
+  box-shadow: 0 8px 26px rgba(180,255,57,.22); transition: opacity .3s, transform .15s, box-shadow .4s;
+}
+.cta:active { transform: scale(.98); }
+.cta[disabled] { opacity: .35; cursor: default; box-shadow: none; }
+.cta .l { display: none; align-items: center; gap: 8px; }
+.cta .l.on { display: inline-flex; }
+.cta svg { width: 16px; height: 16px; }
+.roda { width: 14px; height: 14px; border-radius: 50%; border: 2px solid rgba(13,15,18,.25); border-top-color: var(--grafite); animation: girar .8s linear infinite; }
+.sucesso .cta { box-shadow: 0 8px 36px rgba(180,255,57,.4); }
+.dicas { display: flex; gap: 8px; margin-top: 14px; justify-content: center; flex-wrap: wrap; }
+.dicas button { font-size: 12px; color: var(--suave); padding: 8px 14px; border-radius: 999px; border: 1px solid var(--linha); background: rgba(255,255,255,.04); }
+.dicas button:hover { color: #fff; border-color: rgba(180,255,57,.5); }
+.dicas code { font-family: var(--mono); color: var(--lima); letter-spacing: 1px; }
+.colunaE { display: grid; justify-items: center; width: 100%; }
+#otp { position: absolute; opacity: 0; pointer-events: none; width: 1px; height: 1px; }
+
+/* ---------- chat ---------- */
+.chat { display: flex; flex-direction: column; opacity: 0; transform: translateY(14px) scale(.985); pointer-events: none; }
+.chat.dentro { opacity: 1; transform: none; pointer-events: auto; }
+.topo { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-block: 12px; border-bottom: 1px solid var(--linha); }
+.topo .marca { font-size: 16px; }
+.topoE { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.btnI { width: 38px; height: 38px; border-radius: 12px; border: 1px solid var(--linha); background: rgba(255,255,255,.04); display: grid; place-items: center; color: #C4CCD6; flex: none; }
+.btnI:hover { border-color: rgba(180,255,57,.5); color: #fff; }
+.btnI svg { width: 18px; height: 18px; }
+.nova { height: 38px; padding: 0 14px; border-radius: 999px; background: var(--lima); color: var(--grafite); font-weight: 600; font-size: 13px; display: flex; align-items: center; gap: 6px; }
+.nova svg { width: 13px; height: 13px; }
+
+.conversa { flex: 1; min-height: 0; overflow-y: auto; padding-block: 18px; display: flex; flex-direction: column; gap: 14px; scrollbar-width: thin; scrollbar-color: #2a313a transparent; }
+.vazio { margin: auto; display: grid; justify-items: center; text-align: center; padding: 12px 0; perspective: 800px; }
+.vazio .orbe { margin: 24px 0 30px; }
+.vazio h2 { margin: 0; font-size: clamp(24px, 6.4vw, 30px); font-weight: 500; letter-spacing: -.035em; line-height: 1.1; text-wrap: balance; }
+.vazio p { margin: 10px 0 0; font-size: 13.5px; color: var(--suave); max-width: 40ch; line-height: 1.5; }
+.pilulas { margin-top: 20px; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.pilula { padding: 10px 14px; border-radius: 999px; border: 1px solid var(--linha); background: rgba(255,255,255,.04); font-size: 12.5px; color: #C4CCD6; transition: border-color .15s, color .15s, background .15s; }
+.pilula:hover { border-color: rgba(180,255,57,.5); color: #fff; background: rgba(180,255,57,.06); }
+.msg { max-width: 88%; font-size: 14.5px; line-height: 1.55; animation: sobe .35s ease-out; }
+@keyframes sobe { from { opacity: 0; transform: translateY(8px); } }
+.msg.eu { align-self: flex-end; padding: 10px 15px; border-radius: 20px 20px 6px 20px; background: var(--lima); color: var(--grafite); font-weight: 500; white-space: pre-wrap; overflow-wrap: anywhere; }
+.msg.luci { align-self: flex-start; display: grid; grid-template-columns: 22px 1fr; gap: 12px; max-width: 100%; }
+.msg.luci .orbe { margin-top: 4px; }
+.corpo { min-width: 0; display: grid; gap: 10px; }
+.corpo p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.corpo pre { margin: 0; padding: 12px 14px; border-radius: 14px; background: #0A0C10; border: 1px solid var(--linha); font: 400 12.5px/1.6 var(--mono); color: #cfe9a8; overflow-x: auto; white-space: pre; }
+.cursor::after { content: ""; display: inline-block; width: 7px; height: 1em; margin-left: 2px; background: var(--lima); vertical-align: -2px; animation: pisca 1s steps(1) infinite; }
+.acoesM { display: flex; gap: 4px; margin-top: -2px; }
+.acoesM button { width: 32px; height: 28px; border-radius: 8px; display: grid; place-items: center; color: var(--suave); }
+.acoesM button:hover { color: #fff; background: rgba(255,255,255,.06); }
+.acoesM button[aria-pressed="true"] { color: var(--lima); background: rgba(180,255,57,.1); }
+.acoesM button.neg[aria-pressed="true"] { color: var(--erro); background: rgba(255,107,94,.1); }
+.acoesM svg { width: 15px; height: 15px; }
+
+.rodape { padding-top: 6px; padding-bottom: 12px; }
+.skills { display: flex; gap: 8px; overflow-x: auto; padding: 2px 0 10px; scrollbar-width: none; }
+.skills::-webkit-scrollbar { display: none; }
+.skill { flex: none; display: flex; align-items: center; gap: 7px; padding: 8px 13px; border-radius: 999px; border: 1px solid var(--linha); background: rgba(255,255,255,.04); font-size: 12.5px; color: #C4CCD6; white-space: nowrap; transition: border-color .15s, background .15s, color .15s; }
+.skill svg { width: 14px; height: 14px; }
+.skill:hover { color: #fff; }
+.skill[aria-pressed="true"] { border-color: var(--lima); background: rgba(180,255,57,.1); color: #fff; }
+.skill[aria-pressed="true"] svg { color: var(--lima); }
+.escrita { display: flex; align-items: flex-end; gap: 8px; padding: 6px 6px 6px 20px; border-radius: 28px; background: rgba(18,22,28,.94); border: 1px solid var(--linha); box-shadow: 0 16px 40px rgba(0,0,0,.45); transition: border-color .2s; }
+.escrita:focus-within { border-color: rgba(180,255,57,.5); }
+.escrita textarea { flex: 1; min-width: 0; resize: none; border: none; outline: none; background: none; color: var(--texto); font: 400 15px/1.4 var(--fonte); padding: 11px 0; max-height: 120px; }
+.escrita textarea::placeholder { color: var(--suave); }
+.env { width: 42px; height: 42px; border-radius: 50%; background: var(--lima); color: var(--grafite); display: grid; place-items: center; flex: none; transition: opacity .2s, transform .15s; }
+.env:active { transform: scale(.94); }
+.env[disabled] { opacity: .3; cursor: default; }
+.env .parar { display: none; }
+.respondendo .env .enviar { display: none; }
+.respondendo .env .parar { display: block; }
+.aviso { margin: 10px 0 0; text-align: center; font-size: 10.5px; color: #5D6773; }
+.nota { align-self: center; max-width: 92%; padding: 7px 14px; border: 1px dashed var(--linha); border-radius: 14px; font-size: 12px; line-height: 1.45; color: var(--suave); text-align: center; }
+
+/* ---------- gaveta de conversas ---------- */
+.cortina { position: fixed; inset: 0; z-index: 20; background: rgba(0,0,0,.55); opacity: 0; pointer-events: none; transition: opacity .3s; }
+.cortina.on { opacity: 1; pointer-events: auto; }
+.gaveta {
+  position: fixed; z-index: 21; top: 0; bottom: 0; left: 0; width: min(330px, 86vw);
+  padding: max(16px, env(safe-area-inset-top, 0px)) 14px max(14px, env(safe-area-inset-bottom, 0px)) max(14px, env(safe-area-inset-left, 0px));
+  background: var(--painel); border-right: 1px solid var(--linha);
+  -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px);
+  display: flex; flex-direction: column; gap: 12px;
+  transform: translateX(-102%); transition: transform .35s cubic-bezier(.3,.7,.2,1); visibility: hidden;
+}
+.gaveta.on { transform: none; visibility: visible; }
+.gaveta .marca { padding: 4px; }
+.gaveta .nova { height: 42px; justify-content: center; border-radius: 14px; }
+.lista { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; scrollbar-width: thin; scrollbar-color: #2a313a transparent; }
+.lista h3 { margin: 10px 4px 6px; font: 500 10.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--suave); }
+.item { display: flex; align-items: center; gap: 4px; border-radius: 12px; }
+.item.ativo { background: rgba(255,255,255,.07); }
+.item:hover { background: rgba(255,255,255,.05); }
+.item .abre { flex: 1; min-width: 0; text-align: left; padding: 10px 10px; display: grid; gap: 2px; }
+.item .tit { font-size: 13px; color: var(--texto); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.item .meta { font: 400 10.5px var(--mono); color: var(--suave); }
+.item.ativo .tit::before { content: ""; display: inline-block; width: 5px; height: 5px; margin-right: 8px; border-radius: 50%; background: var(--lima); box-shadow: 0 0 8px var(--lima); vertical-align: middle; }
+.item .apaga { width: 32px; height: 32px; margin-right: 4px; border-radius: 8px; display: grid; place-items: center; color: var(--suave); flex: none; }
+.item .apaga:hover { color: var(--erro); background: rgba(255,107,94,.1); }
+.item .apaga svg { width: 15px; height: 15px; }
+.item .apaga.confirma { width: auto; padding: 0 10px; color: var(--erro); font-size: 11.5px; font-weight: 600; background: rgba(255,107,94,.12); }
+.semConv { padding: 14px 6px; font-size: 12.5px; color: var(--suave); line-height: 1.5; }
+.stats { border-top: 1px solid var(--linha); padding-top: 12px; display: grid; gap: 10px; }
+.stats p { margin: 0; font: 400 11px/1.6 var(--mono); color: var(--suave); }
+.stats b { color: var(--texto); font-weight: 500; }
+.stats .linha2 { display: flex; gap: 8px; }
+.stats .linha2 button { flex: 1; height: 36px; border-radius: 10px; border: 1px solid var(--linha); font-size: 12px; color: #C4CCD6; }
+.stats .linha2 button:hover { border-color: rgba(180,255,57,.5); color: #fff; }
+.stats .linha2 button.perigo.confirma { border-color: var(--erro); color: var(--erro); }
+
+@media (prefers-reduced-motion: reduce) {
+  .orbe, .orbe::before, .orbe::after { animation: none !important; }
+  .cel, .nasce, .ecra, .gaveta, .cortina { transition-duration: .01s; }
+}
+</style>
+
+<div class="fundo" aria-hidden="true"></div>
+<div class="app">
+
+  <!-- ENTRADA -->
+  <section class="ecra entrada" id="entrada">
+    <div class="colunaE">
+      <div class="cartao" id="cartao" aria-live="polite">
+        <div class="marca"><i class="orbe mini"></i>Luci</div>
+        <div class="titulos">
+          <div class="t-in"><h1>Verificar <em>código</em></h1><p class="sub">Enviámos 4 dígitos para <b>+258 84 ••• ••12</b></p></div>
+          <div class="t-ok"><h1>Verificado com <em>sucesso</em></h1><p class="sub">A abrir a tua conversa com a Luci</p></div>
+        </div>
+        <div class="palco" id="palco">
+          <div class="gira"><div class="cel"></div><div class="cel"></div><div class="cel"></div><div class="cel"></div></div>
+          <div class="nasce"><i class="orbe"></i></div>
+        </div>
+        <p class="reenvio" id="reenvio">Não recebeste o código? <b id="tempo">Reenviar em 00:39</b></p>
+        <p class="erro" id="erro" role="alert"></p>
+        <button class="cta" id="cta" type="button" disabled>
+          <span class="l on" id="l-idle">Verificar e continuar <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
+          <span class="l" id="l-busy"><span class="roda"></span>A verificar…</span>
+          <span class="l" id="l-ok">Entrar na Luci <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
+        </button>
+      </div>
+      <div class="dicas"><button type="button" id="preencher">Preencher <code>5656</code></button></div>
+    </div>
+    <input id="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="4" aria-label="Código de 4 dígitos">
+  </section>
+
+  <!-- CHAT -->
+  <section class="ecra chat" id="chat" aria-hidden="true">
+    <header class="topo">
+      <div class="topoE">
+        <button class="btnI" type="button" id="menu" aria-label="Abrir conversas">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h10"/></svg>
+        </button>
+        <div class="marca"><i class="orbe mini" id="orbeTopo"></i>Luci</div>
+      </div>
+      <button class="nova" type="button" id="nova"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>Nova</button>
+    </header>
+
+    <div class="conversa" id="conversa" aria-live="polite">
+      <div class="vazio" id="vazio">
+        <i class="orbe" id="orbeHeroi"></i>
+        <h2 id="vTitulo">O que vamos criar hoje?</h2>
+        <p id="vTexto">Pergunta, escreve ou pede ajuda com código e ideias de negócio.</p>
+        <div class="pilulas" id="pilulas"></div>
+      </div>
+    </div>
+
+    <footer class="rodape">
+      <div class="skills" id="skills" role="group" aria-label="Skills da Luci"></div>
+      <form class="escrita" id="form">
+        <textarea id="texto" rows="1" placeholder="Pergunta qualquer coisa" aria-label="Mensagem para a Luci"></textarea>
+        <button class="env" id="env" type="submit" aria-label="Enviar" disabled>
+          <svg class="enviar" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+          <svg class="parar" viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="3"/></svg>
+        </button>
+      </form>
+      <p class="aviso">Modo de teste: as respostas são simuladas, sem IA real.</p>
+    </footer>
+  </section>
+</div>
+
+<!-- gaveta -->
+<div class="cortina" id="cortina"></div>
+<aside class="gaveta" id="gaveta" aria-label="Conversas" aria-hidden="true">
+  <div class="marca"><i class="orbe mini"></i>Luci</div>
+  <button class="nova" type="button" id="novaG"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>Nova conversa</button>
+  <div class="lista" id="lista"></div>
+  <div class="stats">
+    <p id="stats"></p>
+    <div class="linha2">
+      <button type="button" id="limpar" class="perigo">Apagar tudo</button>
+      <button type="button" id="sair">Sair</button>
+    </div>
+  </div>
+</aside>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var CODIGO = '5656';
+
+  /* ================= ENTRADA (OTP) ================= */
+  var entrada = $('entrada'), chat = $('chat'), cartao = $('cartao'), palco = $('palco');
+  var cels = Array.prototype.slice.call(palco.querySelectorAll('.cel'));
+  var otp = $('otp'), cta = $('cta'), erro = $('erro'), reenvio = $('reenvio');
+  var rot = { idle: $('l-idle'), busy: $('l-busy'), ok: $('l-ok') };
+  var estado = 'input', segs = 39, relogio = null, tms = [];
+
+  function depois(fn, ms) { tms.push(setTimeout(fn, ms)); }
+  function limpar() { tms.forEach(clearTimeout); tms = []; }
+  function rotulo(k) { Object.keys(rot).forEach(function (n) { rot[n].classList.toggle('on', n === k); }); }
+  function fmt(n) { return '00:' + (n < 10 ? '0' : '') + n; }
+
+  function iniciarTempo() {
+    clearInterval(relogio); segs = 39;
+    reenvio.innerHTML = 'Não recebeste o código? <b id="tempo">Reenviar em ' + fmt(segs) + '</b>';
+    relogio = setInterval(function () {
+      if (estado !== 'input') return;
+      segs--;
+      if (segs <= 0) {
+        clearInterval(relogio);
+        reenvio.innerHTML = 'Não recebeste o código? <button type="button" id="outra">Reenviar código</button>';
+        $('outra').addEventListener('click', iniciarTempo);
+      } else { $('tempo').textContent = 'Reenviar em ' + fmt(segs); }
+    }, 1000);
+  }
+  function desenhar(pop) {
+    var v = otp.value;
+    cels.forEach(function (c, i) {
+      c.textContent = v[i] || '';
+      c.classList.toggle('cheia', !!v[i]);
+      c.classList.toggle('activa', estado === 'input' && document.activeElement === otp && i === Math.min(v.length, 3));
+    });
+    if (pop && v.length) { var c = cels[v.length - 1]; c.classList.remove('pop'); void c.offsetWidth; c.classList.add('pop'); }
+    cta.disabled = !(estado === 'input' && v.length === 4);
+  }
+  function entrarNoChat() {
+    if (estado !== 'sucesso') return;
+    estado = 'dentro'; limpar();
+    entrada.classList.add('fora');
+    chat.hidden = false; chat.setAttribute('aria-hidden', 'false');
+    requestAnimationFrame(function () { requestAnimationFrame(function () { chat.classList.add('dentro'); }); });
+    depois(function () { entrada.hidden = true; texto.focus({ preventScroll: true }); }, 700);
+  }
+  function verificar() {
+    if (estado !== 'input' || otp.value.length < 4) return;
+    erro.textContent = '';
+    if (otp.value !== CODIGO) {
+      palco.classList.remove('tremer'); void palco.offsetWidth; palco.classList.add('tremer');
+      erro.textContent = 'Código incorrecto. Tenta de novo.';
+      depois(function () { palco.classList.remove('tremer'); otp.value = ''; desenhar(); otp.focus(); }, 650);
+      return;
+    }
+    estado = 'a-verificar'; otp.blur(); desenhar(); rotulo('busy'); cta.disabled = true;
+    palco.classList.add('losango');
+    depois(function () { palco.classList.add('orbita'); }, 750);
+    depois(function () { palco.classList.add('colapso'); }, 2600);
+    depois(function () {
+      palco.classList.remove('orbita', 'losango', 'colapso');
+      estado = 'sucesso'; cartao.classList.add('sucesso'); rotulo('ok'); cta.disabled = false;
+    }, 3200);
+    depois(entrarNoChat, 5200);
+  }
+  function reiniciarEntrada() {
+    limpar(); estado = 'input';
+    cartao.classList.remove('sucesso'); palco.classList.remove('losango', 'orbita', 'colapso', 'tremer');
+    otp.value = ''; erro.textContent = ''; rotulo('idle');
+    entrada.hidden = false; entrada.classList.remove('fora');
+    chat.classList.remove('dentro'); chat.setAttribute('aria-hidden', 'true');
+    depois(function () { chat.hidden = true; }, 700);
+    desenhar(); iniciarTempo();
+  }
+  otp.addEventListener('input', function () {
+    otp.value = otp.value.replace(/\D/g, '').slice(0, 4);
+    desenhar(true);
+    if (otp.value.length === 4) depois(function () { cta.focus(); }, 0);
+  });
+  otp.addEventListener('focus', function () { desenhar(); });
+  otp.addEventListener('blur', function () { desenhar(); });
+  palco.addEventListener('click', function () { if (estado === 'input') otp.focus(); });
+  cta.addEventListener('click', function () { if (estado === 'input') verificar(); else entrarNoChat(); });
+  document.addEventListener('keydown', function (e) {
+    if (entrada.hidden) return;
+    if (estado === 'input' && e.key === 'Enter' && otp.value.length === 4) verificar();
+    if (estado === 'input' && /^\d$/.test(e.key) && document.activeElement !== otp) otp.focus();
+  });
+  $('preencher').addEventListener('click', function () {
+    if (estado !== 'input') return;
+    otp.value = CODIGO; desenhar(true);
+  });
+
+  /* ================= BASE DE DADOS (simulada) =================
+     Hoje: localStorage deste telemóvel.
+     Depois: cada função vira uma chamada ao Supabase (mesmos nomes). */
+  var CHAVE = 'luci_v2';
+  var db = carregar();
+  function carregar() {
+    try { var s = localStorage.getItem(CHAVE); if (s) { var o = JSON.parse(s); if (o && o.conversas) return o; } } catch (e) {}
+    return { conversas: [], activa: null, skill: 'geral' };
+  }
+  function gravar() { try { localStorage.setItem(CHAVE, JSON.stringify(db)); } catch (e) {} }
+  function uid() { return 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+  function conversaActiva() { return db.conversas.filter(function (c) { return c.id === db.activa; })[0] || null; }
+
+  /* ================= SKILLS + MOTOR DE RESPOSTA (simulado) =================
+     Depois: IA.responder() passa a chamar o teu servidor (/chat) com a skill
+     e o histórico, e a resposta chega em streaming. A interface não muda. */
+  var IC = {
+    chat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/></svg>',
+    code: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m8 8-5 4 5 4M16 8l5 4-5 4M14 5l-4 14"/></svg>',
+    biz: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg>',
+    book: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5v-15ZM4 20.5A2.5 2.5 0 0 0 6.5 23H20"/></svg>'
+  };
+  var SKILLS = [
+    { id: 'geral', nome: 'Geral', ic: IC.chat, titulo: 'O que vamos criar hoje?', texto: 'Pergunta, escreve ou pede ajuda com código e ideias de negócio.',
+      sug: ['Explica o que é uma variável', 'Exemplo de botão em JavaScript', 'Ideias de serviços digitais', 'Como organizar um projecto'] },
+    { id: 'codigo', nome: 'Programação', ic: IC.code, titulo: 'Que código vamos escrever?', texto: 'Diz a linguagem e o que queres fazer. Eu mostro o código e explico.',
+      sug: ['Botão com contador em Kotlin Compose', 'Função em Python para somar uma lista', 'Pedir dados a uma API em JavaScript', 'Cartão de produto em HTML e CSS'] },
+    { id: 'negocio', nome: 'Negócios', ic: IC.biz, titulo: 'Que negócio vamos montar?', texto: 'Descreve a ideia e eu devolvo um plano curto para validar com pouco capital.',
+      sug: ['Vender doces por encomenda no WhatsApp', 'Serviço de impressão e cópias', 'Loja de roupa em segunda mão online', 'Aulas de reforço por videochamada'] },
+    { id: 'ebook', nome: 'Ebooks', ic: IC.book, titulo: 'Sobre que ebook vamos escrever?', texto: 'Dá-me o tema e eu monto o título, os capítulos e o primeiro passo.',
+      sug: ['Como conseguir os primeiros clientes', 'Educação financeira para jovens', 'Começar a programar do zero', 'Poupar com salário baixo'] }
+  ];
+  function skillPor(id) { return SKILLS.filter(function (s) { return s.id === id; })[0] || SKILLS[0]; }
+
+  function tema(t) {
+    var s = t.replace(/[?!.]+$/g, '').replace(/^(explica|diz|como|o que é|que|cria|faz|mostra|dá-me|da-me|preciso de|quero|ideias? de|plano para)\s+/i, '').trim();
+    var p = s.split(/\s+/).slice(0, 8).join(' ');
+    return p || t.trim().slice(0, 50);
+  }
+  function maiuscula(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+
+  var CODIGOS = {
+    compose: ['Aqui está um botão com contador em Jetpack Compose:', '@Composable\nfun Contador() {\n    var cliques by remember { mutableStateOf(0) }\n    Button(onClick = { cliques++ }) {\n        Text("Cliques: $cliques")\n    }\n}', 'O remember guarda o valor entre redesenhos. Sem ele o contador voltava a zero sempre que o ecrã se actualizasse.'],
+    python: ['Uma função que soma os números de uma lista:', 'def somar(numeros):\n    total = 0\n    for n in numeros:\n        total += n\n    return total\n\nprint(somar([10, 20, 30]))  # 60', 'Em Python também podes usar sum(numeros), que faz o mesmo numa linha.'],
+    fetch: ['Pedir dados a uma API em JavaScript:', 'async function carregar() {\n  try {\n    const r = await fetch("https://api.exemplo.com/produtos");\n    if (!r.ok) throw new Error("Erro " + r.status);\n    const dados = await r.json();\n    console.log(dados);\n  } catch (e) {\n    console.error("Falhou:", e.message);\n  }\n}\ncarregar();', 'O try/catch apanha falhas de rede, para a app não ficar presa sem avisar o utilizador.'],
+    html: ['Um cartão de produto simples:', '<div class="cartao">\n  <h3>Bolo de cenoura</h3>\n  <p>250 MT</p>\n  <button>Encomendar</button>\n</div>\n\n.cartao {\n  padding: 16px;\n  border-radius: 16px;\n  background: #12161c;\n  color: #fff;\n}', 'O primeiro bloco é o HTML e o segundo é o CSS. Podes pôr o CSS num ficheiro à parte.']
+  };
+
+  function responderGeral(t) {
+    if (/vari[aá]vel/i.test(t)) return [['p', 'Uma variável é um nome que guarda um valor para usares mais tarde. Pensa numa caixa com etiqueta: a etiqueta é o nome e o conteúdo é o valor.'], ['c', 'let nome = "Luciano";\nlet preco = 250;\nconsole.log(nome, preco);'], ['p', 'Podes mudar o conteúdo quando quiseres. O nome fica sempre o mesmo.']];
+    if (/bot[aã]o/i.test(t)) return [['p', 'Um botão que mostra uma mensagem quando alguém clica nele:'], ['c', '<button id="ola">Clica aqui</button>\n\n<scr' + 'ipt>\n  document.getElementById("ola")\n    .addEventListener("click", function () {\n      alert("Olá da Luci!");\n    });\n</scr' + 'ipt>'], ['p', 'O addEventListener fica à espera do clique e corre a função quando ele acontece.']];
+    if (/servi[cç]os/i.test(t)) return [['p', 'Ideias de serviços digitais que podes começar com pouco capital:\n\n1. Catálogo e pedidos por WhatsApp para lojas pequenas\n2. Páginas de apresentação para negócios locais\n3. Cobrança e lembretes de pagamento para quem vende a crédito\n4. Ebooks e mini-cursos sobre um assunto que dominas\n\nDiz-me qual te interessa e eu monto os primeiros passos.']];
+    if (/projec?to|organi[sz]/i.test(t)) return [['p', 'Uma forma simples de organizar um projecto:\n\n1. Define o objectivo numa frase\n2. Divide em fases pequenas que se podem testar\n3. Faz primeiro a versão mais básica que funciona\n4. Testa com 3 pessoas reais\n5. Só depois melhora o visual e acrescenta funções']];
+    return null;
+  }
+  function responderCodigo(t) {
+    var k = /compose|kotlin|android/i.test(t) ? 'compose' : /python/i.test(t) ? 'python' : /api|fetch|pedir dados/i.test(t) ? 'fetch' : /html|css|cart[aã]o/i.test(t) ? 'html' : null;
+    if (k) return [['p', CODIGOS[k][0]], ['c', CODIGOS[k][1]], ['p', CODIGOS[k][2]]];
+    return [['p', 'Para te ajudar com «' + tema(t) + '», preciso de três coisas:\n\n1. Em que linguagem queres (Kotlin, JavaScript, Python…)?\n2. O que deve acontecer quando funcionar?\n3. Já tens algum código, ou começamos do zero?\n\nCom isso escrevo o código e explico cada parte.']];
+  }
+  function responderNegocio(t) {
+    var n = tema(t);
+    return [['p', 'Plano curto para validar «' + n + '» sem gastar muito:'],
+      ['p', '1. Cliente: quem compra isto e onde está? Escreve o cliente ideal numa frase.\n2. Oferta: um produto ou serviço só, com preço fechado.\n3. Teste: mostra a oferta a 5 pessoas reais esta semana (WhatsApp serve).\n4. Contas: soma o custo de cada venda e vê quanto sobra.\n5. Decisão: se 2 das 5 disserem sim, avança. Se nenhuma, muda a oferta antes de gastar dinheiro.'],
+      ['p', 'Risco principal: começar a comprar material antes de ter pelo menos um cliente à espera. Queres que eu monte a mensagem para enviar às 5 pessoas?']];
+  }
+  function responderEbook(t) {
+    var n = maiuscula(tema(t));
+    return [['p', 'Proposta de estrutura para um ebook sobre «' + tema(t) + '»:'],
+      ['p', 'Título provisório: ' + n + ': guia prático\n\nCapítulos:\n1. Por que este tema importa agora\n2. Os erros mais comuns de quem começa\n3. O método passo a passo\n4. Exemplos reais com números\n5. Ferramentas e recursos\n6. Plano de 7 dias\n7. Perguntas frequentes'],
+      ['p', 'Próximo passo: escolho o capítulo 1 e escrevo um rascunho de duas páginas, para ver se o tom te agrada.']];
+  }
+
+  var IA = {
+    /* devolve { atraso, partes } ; versão real: fetch('/chat') com streaming */
+    responder: function (skillId, historico, textoUser) {
+      var partes = null;
+      var g = responderGeral(textoUser);
+      if (skillId === 'codigo') partes = responderCodigo(textoUser);
+      else if (skillId === 'negocio') partes = responderNegocio(textoUser);
+      else if (skillId === 'ebook') partes = responderEbook(textoUser);
+      else partes = g;
+      if (!partes) {
+        var antes = historico.filter(function (m) { return m.r === 'eu'; });
+        var cont = antes.length > 1 ? 'Continuando a conversa, sobre «' + tema(textoUser) + '»:\n\n' : '';
+        partes = [['p', cont + 'Percebi o teu pedido sobre «' + tema(textoUser) + '». Neste modo de teste não tenho um modelo de IA por trás, por isso não consigo raciocinar sobre isto. Com a IA ligada, aqui terias uma resposta completa.\n\nPara veres como a Luci responde, experimenta as sugestões ou muda de skill por cima da caixa de escrita.']];
+      }
+      return { atraso: 700 + Math.floor(Math.random() * 500), partes: partes };
+    }
+  };
+
+  /* ================= IA REAL (opcional) =================
+     Se esta página puder pedir ao Claude (capacidade "sample"), a Luci responde a qualquer pedido.
+     Se não puder, usa o motor simulado acima. No app final isto passa a ser o teu servidor + a API. */
+  var SAMPLE = null;
+  try {
+    if (window.claude && window.claude.use) {
+      window.claude.use('sample').then(function (f) { SAMPLE = f || null; atualizarModo(); }, function () {});
+    }
+  } catch (e) {}
+
+  var PERSONA = 'Tu és a Luci, a assistente de IA da Luciano Tecnologia, feita para pessoas em Moçambique e no mundo lusófono. Responde em português de Moçambique ou de Portugal (não brasileiro), de forma clara, completa e prática.\n' +
+    'Regras:\n' +
+    '- Responde exactamente ao que foi pedido, sem desviar nem encher. Se o pedido for vago, responde com o melhor que consegues e faz no máximo uma pergunta no fim.\n' +
+    '- Dá a resposta completa de uma vez: passos, exemplos e números quando ajudam. Usa exemplos locais (meticais, WhatsApp, M-Pesa, e-Mola, mercado) quando fizer sentido.\n' +
+    '- Formato: texto simples. Não uses markdown, nem asteriscos, nem cabeçalhos com #. Para listas usa "1." "2." ou "- ". Código e comandos vão sempre dentro de blocos com três acentos graves (```).\n' +
+    '- Não digas que és um modelo de linguagem específico. Se perguntarem, diz que és a Luci, uma IA, e que podes errar.\n' +
+    '- Em dinheiro, saúde ou leis, dá informação útil e lembra de confirmar com um profissional ou fonte oficial.\n';
+  var FOCO = {
+    geral: '',
+    codigo: 'Foco desta conversa: programação. Dá código que funciona e está completo, comentado só onde ajuda, e explica em poucas linhas como funciona. Só perguntas a linguagem se for impossível adivinhar.',
+    negocio: 'Foco desta conversa: negócios com pouco capital. Estrutura a resposta em: a ideia, passos concretos para validar, custos e preços de exemplo em MT, riscos e próximo passo.',
+    ebook: 'Foco desta conversa: criar ebooks. Quando pedirem um ebook, entrega título, promessa, público, capítulos com um resumo de cada um e, se pedirem, o texto de um capítulo. No fim pergunta qual capítulo escrever a seguir.'
+  };
+
+  /* texto do Claude -> partes ["p"|"c", texto]. Blocos ``` viram código. */
+  function analisar(texto) {
+    var seg = String(texto || '').split('```'), out = [];
+    seg.forEach(function (t, i) {
+      if (i % 2 === 1) {
+        var nl = t.indexOf('\n');
+        if (nl > -1 && nl <= 16 && /^[A-Za-z0-9+#.\-]*$/.test(t.slice(0, nl).trim())) t = t.slice(nl + 1);
+        t = t.replace(/\s+$/, '');
+        if (t) out.push(['c', t]);
+      } else {
+        t = t.replace(/\*\*/g, '').replace(/^#{1,6}\s+/gm, '').trim();
+        if (t) out.push(['p', t]);
+      }
+    });
+    return out;
+  }
+  function textoDaMsg(m) {
+    return m.r === 'eu' ? m.texto : m.partes.map(function (p) { return p[0] === 'c' ? '```\n' + p[1] + '\n```' : p[1]; }).join('\n\n');
+  }
+  function construirTurnos(skill, historico, novo) {
+    var h = historico.slice(-12);
+    while (h.length && h[0].r !== 'eu') h.shift();
+    var turnos = [{ role: 'user', content: PERSONA + (FOCO[skill] || '') }];
+    h.forEach(function (m) { var t = textoDaMsg(m); if (t) turnos.push({ role: m.r === 'eu' ? 'user' : 'assistant', content: t }); });
+    turnos.push({ role: 'user', content: novo });
+    return turnos;
+  }
+  function copiaErro(cod) {
+    return cod === 'rate_limited' ? 'Muitos pedidos seguidos, ou o limite de uso foi atingido. Tenta daqui a pouco.'
+      : cod === 'session_expired' ? 'A sessão terminou. Abre a página outra vez.'
+      : cod === 'refused' ? 'Não consegui responder a esse pedido. Tenta reformular.'
+      : cod === 'empty_completion' ? 'Não veio resposta. Tenta pedir de outra forma.'
+      : 'A ligação falhou a meio. Envia o pedido outra vez.';
+  }
+  function atualizarModo() {
+    var el = document.querySelector('.aviso');
+    if (el) el.textContent = SAMPLE ? 'Protótipo com IA real: a Luci responde a qualquer pedido. A Luci é uma IA e pode errar.' : 'Modo de teste: as respostas são simuladas, sem IA real.';
+  }
+  function adicionarNota(txt) {
+    var d = document.createElement('div'); d.className = 'nota'; d.textContent = txt; conversa.appendChild(d); fundo();
+  }
+
+  function responderReal(c, t) {
+    var historico = c.msgs.slice(0, -1);
+    var turnos = construirTurnos(c.skill, historico, t);
+    var ctl = new AbortController();
+    var w = document.createElement('div'); w.className = 'msg luci';
+    var o = document.createElement('i'); o.className = 'orbe mini pensando'; w.appendChild(o);
+    var corpo = document.createElement('div'); corpo.className = 'corpo'; w.appendChild(corpo);
+    var espera = document.createElement('p'); espera.textContent = 'A pensar…'; espera.style.color = 'var(--suave)'; corpo.appendChild(espera);
+    conversa.appendChild(w); fundo();
+    var atual = '', acabou = false;
+
+    function desenhar(ps, cursor) {
+      corpo.innerHTML = '';
+      ps.forEach(function (p, i) {
+        var e = document.createElement(p[0] === 'c' ? 'pre' : 'p'); e.textContent = p[1];
+        if (cursor && i === ps.length - 1) e.classList.add('cursor');
+        corpo.appendChild(e);
+      });
+      fundo();
+    }
+    function fechar(txt, nota) {
+      if (acabou) return; acabou = true; controlo = null;
+      o.classList.remove('pensando');
+      var ps = analisar(txt);
+      if (ps.length) {
+        desenhar(ps, false);
+        var msg = { r: 'luci', partes: ps, fb: 0, t: Date.now() };
+        c.msgs.push(msg); gravar(); corpo.appendChild(acoes(msg));
+      } else { w.remove(); }
+      if (nota) adicionarNota(nota);
+      desenharLista(); desenharStats(); definirResp(false);
+    }
+    controlo = function () { ctl.abort(); };
+
+    SAMPLE(turnos, {
+      cache: false, signal: ctl.signal,
+      onText: function (u) { atual = u.text; if (!acabou) desenhar(analisar(u.text), true); }
+    }).then(function (r) {
+      fechar(r.text, r.truncated ? 'A resposta ficou cortada. Escreve "continua" para ver o resto.' : null);
+    }, function (e) {
+      e = e || {};
+      var cod = e.code;
+      if (cod === 'cancelled') return fechar(e.text || atual, null);
+      if (cod === 'not_granted' || cod === 'sampling_disabled' || cod === 'not_declared' || cod === 'capability_disabled' || cod === 'capability_removed') {
+        SAMPLE = null; atualizarModo(); acabou = true; controlo = null; w.remove();
+        adicionarNota('A IA real não está disponível aqui. A usar o modo simulado.');
+        var resp = IA.responder(c.skill, historico, t);
+        atraso = setTimeout(function () { atraso = null; streamLuci(c, resp); }, 500);
+        return;
+      }
+      fechar(e.text || atual, copiaErro(cod));
+    });
+  }
+
+  /* ================= CHAT: interface ================= */
+  var conversa = $('conversa'), vazio = $('vazio'), texto = $('texto'), env = $('env'), form = $('form');
+  var orbes = [$('orbeTopo'), $('orbeHeroi')];
+  var gaveta = $('gaveta'), cortina = $('cortina'), lista = $('lista'), skillsEl = $('skills');
+  var aResponder = false, fluxo = null, atraso = null, controlo = null;
+
+  function pensar(on) { orbes.forEach(function (o) { o.classList.toggle('pensando', on); }); }
+  function fundo() { conversa.scrollTop = conversa.scrollHeight; }
+  function definirResp(on) {
+    aResponder = on; form.classList.toggle('respondendo', on); pensar(on);
+    env.disabled = on ? false : !texto.value.trim();
+  }
+  function ajustar() { texto.style.height = 'auto'; texto.style.height = Math.min(texto.scrollHeight, 120) + 'px'; }
+  function textoDe(partes) { return partes.map(function (p) { return p[1]; }).join('\n\n'); }
+
+  /* skills + sugestões */
+  function skillActual() { var c = conversaActiva(); return skillPor(c ? c.skill : db.skill); }
+  function desenharSkills() {
+    var a = skillActual().id;
+    skillsEl.innerHTML = '';
+    SKILLS.forEach(function (s) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'skill'; b.setAttribute('aria-pressed', String(s.id === a));
+      b.innerHTML = s.ic + '<span>' + s.nome + '</span>';
+      b.addEventListener('click', function () {
+        db.skill = s.id; var c = conversaActiva(); if (c) c.skill = s.id;
+        gravar(); desenharSkills(); desenharVazio(); desenharLista();
+      });
+      skillsEl.appendChild(b);
+    });
+  }
+  function desenharVazio() {
+    var s = skillActual();
+    $('vTitulo').textContent = s.titulo; $('vTexto').textContent = s.texto;
+    var p = $('pilulas'); p.innerHTML = '';
+    s.sug.forEach(function (t) {
+      var b = document.createElement('button'); b.type = 'button'; b.className = 'pilula'; b.textContent = t;
+      b.addEventListener('click', function () { enviar(t); });
+      p.appendChild(b);
+    });
+  }
+
+  /* mensagens */
+  var ICON_COPIAR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15V6.5A2.5 2.5 0 0 1 7.5 4H15"/></svg>';
+  var ICON_BOM = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 11v9H4v-9h3ZM7 11l4-8c1.7 0 2.5 1.2 2.2 2.800L12.800 9H19a2 2 0 0 1 2 2.400l-1.200 6.600A2.500 2.500 0 0 1 17.300 20H7"/></svg>';
+  var ICON_MAU = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="transform:rotate(180deg)"><path d="M7 11v9H4v-9h3ZM7 11l4-8c1.7 0 2.5 1.2 2.2 2.800L12.800 9H19a2 2 0 0 1 2 2.400l-1.200 6.600A2.500 2.500 0 0 1 17.300 20H7"/></svg>';
+
+  function acoes(msg) {
+    var d = document.createElement('div'); d.className = 'acoesM';
+    var c = document.createElement('button'); c.type = 'button'; c.setAttribute('aria-label', 'Copiar resposta'); c.innerHTML = ICON_COPIAR;
+    var g = document.createElement('button'); g.type = 'button'; g.setAttribute('aria-label', 'Gostei'); g.innerHTML = ICON_BOM;
+    var m = document.createElement('button'); m.type = 'button'; m.className = 'neg'; m.setAttribute('aria-label', 'Não gostei'); m.innerHTML = ICON_MAU;
+    function pintar() { g.setAttribute('aria-pressed', String(msg.fb === 1)); m.setAttribute('aria-pressed', String(msg.fb === -1)); }
+    pintar();
+    g.addEventListener('click', function () { msg.fb = msg.fb === 1 ? 0 : 1; pintar(); gravar(); desenharStats(); });
+    m.addEventListener('click', function () { msg.fb = msg.fb === -1 ? 0 : -1; pintar(); gravar(); desenharStats(); });
+    c.addEventListener('click', function () {
+      var t = textoDe(msg.partes);
+      try { navigator.clipboard.writeText(t).then(function () { c.style.color = 'var(--lima)'; setTimeout(function () { c.style.color = ''; }, 900); }, function () {}); } catch (e) {}
+    });
+    d.appendChild(c); d.appendChild(g); d.appendChild(m);
+    return d;
+  }
+  function domEu(m) {
+    var d = document.createElement('div'); d.className = 'msg eu'; d.textContent = m.texto; conversa.appendChild(d); fundo();
+  }
+  function domLuciEstatica(m) {
+    var w = document.createElement('div'); w.className = 'msg luci';
+    var o = document.createElement('i'); o.className = 'orbe mini'; w.appendChild(o);
+    var corpo = document.createElement('div'); corpo.className = 'corpo'; w.appendChild(corpo);
+    m.partes.forEach(function (p) { var e = document.createElement(p[0] === 'c' ? 'pre' : 'p'); e.textContent = p[1]; corpo.appendChild(e); });
+    corpo.appendChild(acoes(m)); conversa.appendChild(w); return w;
+  }
+  function limparMensagens() { Array.prototype.slice.call(conversa.querySelectorAll('.msg, .nota')).forEach(function (n) { n.remove(); }); }
+  function desenharConversa() {
+    limparMensagens();
+    var c = conversaActiva();
+    vazio.hidden = !!(c && c.msgs.length);
+    if (c) c.msgs.forEach(function (m) { if (m.r === 'eu') domEu(m); else domLuciEstatica(m); });
+    fundo();
+  }
+
+  /* resposta em streaming (simulado) */
+  function streamLuci(conv, resp) {
+    var w = document.createElement('div'); w.className = 'msg luci';
+    var o = document.createElement('i'); o.className = 'orbe mini pensando'; w.appendChild(o);
+    var corpo = document.createElement('div'); corpo.className = 'corpo'; w.appendChild(corpo);
+    conversa.appendChild(w); fundo();
+    var partes = resp.partes, mostrado = partes.map(function () { return ''; });
+    var pi = 0, ci = 0, el = null, acabou = false;
+    function nova() {
+      var p = partes[pi]; if (!p) return false;
+      el = document.createElement(p[0] === 'c' ? 'pre' : 'p'); el.classList.add('cursor'); corpo.appendChild(el); ci = 0; return true;
+    }
+    function fechar() {
+      if (acabou) return; acabou = true; clearInterval(fluxo); fluxo = null;
+      if (el) el.classList.remove('cursor'); o.classList.remove('pensando');
+      var final = []; partes.forEach(function (p, i) { if (mostrado[i]) final.push([p[0], mostrado[i]]); });
+      if (final.length) {
+        var msg = { r: 'luci', partes: final, fb: 0, t: Date.now() };
+        conv.msgs.push(msg); gravar(); corpo.appendChild(acoes(msg)); desenharStats();
+      } else { w.remove(); }
+      desenharLista(); definirResp(false); controlo = null; fundo();
+    }
+    nova();
+    fluxo = setInterval(function () {
+      var p = partes[pi]; ci = Math.min(p[1].length, ci + (p[0] === 'c' ? 6 : 3));
+      mostrado[pi] = p[1].slice(0, ci); el.textContent = mostrado[pi]; fundo();
+      if (ci >= p[1].length) { el.classList.remove('cursor'); pi++; if (!nova()) fechar(); }
+    }, 22);
+    controlo = fechar;
+  }
+
+  function enviar(t) {
+    t = (t || '').trim(); if (!t || aResponder) return;
+    var c = conversaActiva();
+    if (!c) {
+      c = { id: uid(), titulo: t.length > 38 ? t.slice(0, 36) + '…' : t, skill: db.skill, criada: Date.now(), msgs: [] };
+      db.conversas.unshift(c); db.activa = c.id;
+    }
+    var m = { r: 'eu', texto: t, t: Date.now() };
+    c.msgs.push(m); gravar();
+    vazio.hidden = true; domEu(m); texto.value = ''; ajustar(); desenharLista(); desenharStats();
+    definirResp(true);
+    if (SAMPLE) { responderReal(c, t); return; }
+    var resp = IA.responder(c.skill, c.msgs.slice(0, -1), t);
+    atraso = setTimeout(function () { atraso = null; streamLuci(c, resp); }, resp.atraso);
+  }
+  function parar() {
+    if (atraso) { clearTimeout(atraso); atraso = null; definirResp(false); return; }
+    if (controlo) controlo(); else definirResp(false);
+  }
+
+  /* gaveta */
+  function abrirGaveta(on) {
+    gaveta.classList.toggle('on', on); cortina.classList.toggle('on', on); gaveta.setAttribute('aria-hidden', String(!on));
+    if (on) { desenharLista(); desenharStats(); }
+  }
+  function quando(ts) {
+    var d = new Date(ts), h = new Date(), mm = function (n) { return (n < 10 ? '0' : '') + n; };
+    var hora = mm(d.getHours()) + ':' + mm(d.getMinutes());
+    return d.toDateString() === h.toDateString() ? 'hoje ' + hora : mm(d.getDate()) + '/' + mm(d.getMonth() + 1) + ' ' + hora;
+  }
+  var apagarPendente = null;
+  function desenharLista() {
+    lista.innerHTML = '';
+    if (!db.conversas.length) { lista.innerHTML = '<p class="semConv">Ainda não tens conversas. Escreve a primeira pergunta e ela aparece aqui.</p>'; return; }
+    var h = document.createElement('h3'); h.textContent = 'Conversas'; lista.appendChild(h);
+    db.conversas.forEach(function (c) {
+      var it = document.createElement('div'); it.className = 'item' + (c.id === db.activa ? ' ativo' : '');
+      var ab = document.createElement('button'); ab.type = 'button'; ab.className = 'abre';
+      var tit = document.createElement('span'); tit.className = 'tit'; tit.textContent = c.titulo;
+      var meta = document.createElement('span'); meta.className = 'meta'; meta.textContent = skillPor(c.skill).nome + ' · ' + c.msgs.length + ' msg · ' + quando(c.criada);
+      ab.appendChild(tit); ab.appendChild(meta);
+      ab.addEventListener('click', function () { if (aResponder) parar(); db.activa = c.id; db.skill = c.skill; gravar(); desenharSkills(); desenharVazio(); desenharConversa(); abrirGaveta(false); });
+      var ap = document.createElement('button'); ap.type = 'button'; ap.className = 'apaga'; ap.setAttribute('aria-label', 'Apagar conversa');
+      var normal = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>';
+      ap.innerHTML = apagarPendente === c.id ? 'Apagar?' : normal;
+      if (apagarPendente === c.id) ap.classList.add('confirma');
+      ap.addEventListener('click', function () {
+        if (apagarPendente !== c.id) { apagarPendente = c.id; desenharLista(); return; }
+        apagarPendente = null;
+        if (db.activa === c.id) { if (aResponder) parar(); db.activa = null; }
+        db.conversas = db.conversas.filter(function (x) { return x.id !== c.id; });
+        gravar(); desenharLista(); desenharStats(); desenharConversa();
+      });
+      it.appendChild(ab); it.appendChild(ap); lista.appendChild(it);
+    });
+  }
+  function desenharStats() {
+    var msgs = 0, bom = 0, mau = 0;
+    db.conversas.forEach(function (c) { c.msgs.forEach(function (m) { msgs++; if (m.fb === 1) bom++; if (m.fb === -1) mau++; }); });
+    $('stats').innerHTML = 'Conversas <b>' + db.conversas.length + '</b> · Mensagens <b>' + msgs + '</b><br>Gostei <b>' + bom + '</b> · Não gostei <b>' + mau + '</b>';
+  }
+  var limparPendente = false;
+  $('limpar').addEventListener('click', function () {
+    var b = $('limpar');
+    if (!limparPendente) { limparPendente = true; b.textContent = 'Confirmar?'; b.classList.add('confirma'); setTimeout(function () { limparPendente = false; b.textContent = 'Apagar tudo'; b.classList.remove('confirma'); }, 3000); return; }
+    limparPendente = false; b.textContent = 'Apagar tudo'; b.classList.remove('confirma');
+    if (aResponder) parar();
+    db.conversas = []; db.activa = null; gravar(); desenharLista(); desenharStats(); desenharConversa();
+  });
+
+  /* eventos */
+  form.addEventListener('submit', function (e) { e.preventDefault(); if (aResponder) parar(); else enviar(texto.value); });
+  texto.addEventListener('input', function () { ajustar(); if (!aResponder) env.disabled = !texto.value.trim(); });
+  texto.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (!aResponder) enviar(texto.value); } });
+  $('menu').addEventListener('click', function () { abrirGaveta(true); });
+  cortina.addEventListener('click', function () { abrirGaveta(false); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') abrirGaveta(false); });
+  function novaConversa() { if (aResponder) parar(); db.activa = null; gravar(); desenharSkills(); desenharVazio(); desenharConversa(); abrirGaveta(false); texto.focus({ preventScroll: true }); }
+  $('nova').addEventListener('click', novaConversa);
+  $('novaG').addEventListener('click', novaConversa);
+  $('sair').addEventListener('click', function () { if (aResponder) parar(); abrirGaveta(false); reiniciarEntrada(); });
+
+  /* arranque */
+  chat.hidden = true;
+  desenharSkills(); desenharVazio(); desenharConversa(); desenharStats();
+  desenhar(); iniciarTempo();
+  setTimeout(function () { try { otp.focus({ preventScroll: true }); } catch (e) {} desenhar(); }, 200);
+})();
+</script>
+
+</body></html>

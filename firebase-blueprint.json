@@ -1,0 +1,343 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Private user account profile, plan entitlement, and application preferences.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 320
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "userName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "tone": {
+          "type": "string",
+          "enum": ["Direta e Eficiente", "Criativa & Didática", "Técnica & Concisa"]
+        },
+        "orbMode": {
+          "type": "string",
+          "enum": ["normal", "compact", "expanded"]
+        },
+        "autoSpeak": {
+          "type": "boolean"
+        },
+        "handsFree": {
+          "type": "boolean"
+        },
+        "soundEffects": {
+          "type": "boolean"
+        },
+        "speechRate": {
+          "type": "number"
+        },
+        "speechVoice": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "voiceStyle": {
+          "type": "string",
+          "enum": ["human", "robotic"]
+        },
+        "timezone": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "plan": {
+          "type": "string",
+          "enum": ["free", "pro"]
+        },
+        "planStatus": {
+          "type": "string",
+          "enum": ["inactive", "active", "trial"]
+        },
+        "planReceipt": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "planUpdatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "displayName", "createdAt", "updatedAt"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "A user chat session with Luci IA including bounded message history.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "pinned": {
+          "type": "boolean"
+        },
+        "messages": {
+          "type": "array",
+          "description": "Bounded array of chat messages (max 100 per document)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "title", "pinned", "messages", "createdAt", "updatedAt"]
+    },
+    "MemoryEntry": {
+      "title": "MemoryEntry",
+      "description": "Persistent user memory entry used by Luci IA across sessions.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "key": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "category": {
+          "type": "string",
+          "enum": ["perfil", "preferencias", "projetos", "regras", "geral"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "key", "value", "category", "createdAt", "updatedAt"]
+    },
+    "NoteItem": {
+      "title": "NoteItem",
+      "description": "User note or reminder item synced to the cloud.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "content": {
+          "type": "string",
+          "maxLength": 5000
+        },
+        "category": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "priority": {
+          "type": "string",
+          "enum": ["low", "normal", "high"]
+        },
+        "completed": {
+          "type": "boolean"
+        },
+        "dueAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "recurrence": {
+          "type": "string",
+          "enum": ["none", "daily", "weekly", "monthly"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "title", "content", "category", "priority", "completed", "createdAt", "updatedAt"]
+    },
+    "SmartDevice": {
+      "title": "SmartDevice",
+      "description": "Smart home & surveillance device (door lock, security camera, light, climate, alarm) accessible to verified project owner or Pro subscribers.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "room": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "type": {
+          "type": "string",
+          "enum": ["door", "camera", "light", "climate", "alarm"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["locked", "unlocked", "online", "offline", "recording", "on", "off", "armed", "disarmed"]
+        },
+        "batteryLevel": {
+          "type": "number"
+        },
+        "temperature": {
+          "type": "number"
+        },
+        "brightness": {
+          "type": "number"
+        },
+        "motionDetected": {
+          "type": "boolean"
+        },
+        "requiresPin": {
+          "type": "boolean"
+        },
+        "webhookUrl": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "streamUrl": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "lastActionBy": {
+          "type": "string",
+          "enum": ["owner", "luci"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "name", "room", "type", "status", "createdAt", "updatedAt"]
+    },
+    "HomeActionLog": {
+      "title": "HomeActionLog",
+      "description": "Immutable surveillance & smart home audit log for owner or Pro subscribers.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "deviceId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "deviceName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "action": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "actor": {
+          "type": "string",
+          "enum": ["owner", "luci"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["success", "blocked", "error"]
+        },
+        "detail": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "deviceId", "deviceName", "action", "actor", "status", "detail", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Private user account profile, plan entitlement, and settings strictly isolated to the verified user."
+    },
+    "/users/{userId}/conversations/{convId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "User chat conversations owned by the verified user."
+    },
+    "/users/{userId}/memories/{memoryId}": {
+      "schema": { "$ref": "#/entities/MemoryEntry" },
+      "description": "User persistent memories owned by the verified user."
+    },
+    "/users/{userId}/notes/{noteId}": {
+      "schema": { "$ref": "#/entities/NoteItem" },
+      "description": "User notes and tasks owned by the verified user."
+    },
+    "/users/{userId}/devices/{deviceId}": {
+      "schema": { "$ref": "#/entities/SmartDevice" },
+      "description": "Surveillance and smart home devices for Pro subscribers (isolated per user uid)."
+    },
+    "/users/{userId}/home_logs/{logId}": {
+      "schema": { "$ref": "#/entities/HomeActionLog" },
+      "description": "Immutable surveillance and smart home audit logs for Pro subscribers (isolated per user uid)."
+    },
+    "/owners/{userId}/devices/{deviceId}": {
+      "schema": { "$ref": "#/entities/SmartDevice" },
+      "description": "Smart home devices (doors, cameras, lights, climate, alarm) strictly restricted to the verified project owner."
+    },
+    "/owners/{userId}/home_logs/{logId}": {
+      "schema": { "$ref": "#/entities/HomeActionLog" },
+      "description": "Audit log of smart home device commands and camera inspections strictly restricted to the verified project owner."
+    }
+  }
+}

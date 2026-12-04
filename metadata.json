@@ -1,0 +1,6 @@
+{
+  "name": "Custom Web App",
+  "description": "Aplicação web moderna e personalizada desenvolvida sob medida.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
